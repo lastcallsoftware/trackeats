@@ -2294,7 +2294,7 @@ def fdc_preview_foods():
                         "description": food.get("description"),
                         "calorieSource": importer.calorie_source(food),
                         "nutritionStatus": importer.nutrition_status(food),
-                        "mapped": mapped.model_dump(),
+                        "mapped": mapped.model_dump(mode="json"),
                     }
                 )
             except Exception as e:

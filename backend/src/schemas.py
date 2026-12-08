@@ -13,7 +13,7 @@ Each schema is used to validate request.json before passing to the model layer.
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Literal, TypeVar
-from pydantic import BaseModel, field_validator, model_validator, EmailStr, Field
+from pydantic import BaseModel, field_serializer, field_validator, model_validator, EmailStr, Field
 
 
 SchemaModel = TypeVar("SchemaModel", bound=BaseModel)
@@ -161,6 +161,11 @@ class NutritionRequest(BaseModel):
     calcium_mg: Decimal | None = Decimal("0.00")
     iron_mg: Decimal | None = Decimal("0.00")
     potassium_mg: Decimal | None = Decimal("0.00")
+
+    @field_serializer("*", when_used="json")
+    def serialize_json_value(self, value: Any) -> Any:
+        # Match saved nutrition responses while retaining Decimal for calculations.
+        return float(value) if isinstance(value, Decimal) else value
 
     @field_validator(
         "serving_size_imperial", "serving_size_metric", "calories", "total_fat_g",

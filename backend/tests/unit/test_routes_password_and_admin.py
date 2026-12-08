@@ -508,6 +508,44 @@ def test_fdc_preview_discards_invalid_food_without_losing_valid_food(
     }]
 
 
+def test_fdc_preview_returns_numeric_serving_weights_for_all_servings(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from usda_fdc_importer import USDAFdcImporter
+
+    _set_admin_claims(monkeypatch, True)
+    importer = USDAFdcImporter(api_key="test-key")
+    food = {
+        "fdcId": 3,
+        "description": "Test food",
+        "dataType": "Foundation",
+        "servingSize": 100,
+        "servingSizeUnit": "g",
+        "labelNutrients": {"calories": {"value": 200}},
+        "foodPortions": [{
+            "amount": 1,
+            "gramWeight": 25,
+            "portionDescription": "1 slice",
+            "measureUnit": {"name": "slice"},
+        }],
+    }
+    monkeypatch.setattr(importer, "get_foods_by_ids", lambda ids: [food])
+    monkeypatch.setattr(routes, "_get_importer", lambda: importer)
+
+    response = client.post("/api/import/fdc/preview", json={"fdc_ids": [3]})
+
+    assert response.status_code == 200
+    mapped = response.get_json()["items"][0]["mapped"]
+    servings = [mapped["nutrition"], *(alt["nutrition"] for alt in mapped["nutrition_alternatives"])]
+    assert len(servings) == 3
+    for nutrition, grams in zip(servings, [100, 100, 25], strict=True):
+        assert isinstance(nutrition["serving_size_metric"], (int, float))
+        assert isinstance(nutrition["serving_size_imperial"], (int, float))
+        assert nutrition["serving_size_metric"] == grams
+        assert nutrition["serving_size_imperial"] == pytest.approx(grams / 28.3495, abs=0.005)
+        assert isinstance(nutrition["calories"], (int, float))
+
+
 def test_fdc_import_rejects_the_same_invalid_food(
     client: FlaskClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
