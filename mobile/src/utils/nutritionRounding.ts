@@ -36,7 +36,7 @@ export function formatNutritionAmount(field: string, value: number | null | unde
       return value < 0.5 ? '0' : numberFormat.format(roundTo(value, value < 5 ? 0.5 : 1));
     case 'cholesterol_mg':
       if (value < 2) return '0';
-      if (value <= 5) return 'less than 5';
+      if (value <= 5) return '<5';
       return numberFormat.format(roundTo(value, 5));
     case 'sodium_mg':
       return value < 5 ? '0' : numberFormat.format(roundTo(value, value <= 140 ? 5 : 10));
@@ -46,7 +46,7 @@ export function formatNutritionAmount(field: string, value: number | null | unde
     case 'added_sugar_g':
     case 'protein_g':
       if (value < 0.5) return '0';
-      if (value < 1) return 'less than 1';
+      if (value < 1) return '<1';
       return numberFormat.format(Math.round(value));
     default:
       return value.toLocaleString('en-US');

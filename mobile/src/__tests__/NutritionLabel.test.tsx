@@ -111,12 +111,12 @@ describe('NutritionLabel FDA formatting', () => {
     });
     const markup = renderToStaticMarkup(createElement(NutritionLabel, { nutrition }));
     for (const [label, value] of [
-      ['Calories', '120'], ['Total Fat (g)', '3'], ['Cholesterol (mg)', 'less than 5'],
-      ['Sodium (mg)', '150'], ['Protein (g)', 'less than 1'], ['Vitamin D (mcg)', '2.2'],
+      ['Calories', '120'], ['Total Fat (g)', '3'], ['Cholesterol (mg)', '<5'],
+      ['Sodium (mg)', '150'], ['Protein (g)', '<1'], ['Vitamin D (mcg)', '2.2'],
       ['Calcium (mg)', '310'], ['Iron (mg)', '1.3'], ['Potassium (mg)', '240'],
     ]) {
       const row = markup.split(`>${label}</span>`)[1]?.split('</div>')[0];
-      expect(row).toContain(`>${value}</span>`);
+      expect(row).toContain(`>${value.replace("<", "&lt;")}</span>`);
     }
     expect(nutrition.calories).toBe(123.456);
     expect(nutrition.total_fat_g).toBe(2.75);

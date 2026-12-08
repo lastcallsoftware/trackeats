@@ -1,3 +1,4 @@
+import { formatNutritionAmount } from "../utils/nutritionRounding";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     Row,
@@ -124,77 +125,77 @@ const foodPickerColumns = [
             }),
             columnHelper.accessor("nutrition.calories", {
                 header: () => <span>Calories</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("calories", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.total_fat_g", {
                 header: () => <span>Total Fat (g)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("total_fat_g", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.saturated_fat_g", {
                 header: () => <span>Sat. Fat (g)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("saturated_fat_g", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.trans_fat_g", {
                 header: () => <span>Trans Fat (g)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("trans_fat_g", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.cholesterol_mg", {
                 header: () => <span>Cholest. (mg)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("cholesterol_mg", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.sodium_mg", {
                 header: () => <span>Sodium (mg)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("sodium_mg", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.total_carbs_g", {
                 header: () => <span>Total Carbs (g)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("total_carbs_g", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.fiber_g", {
                 header: () => <span>Fiber (g)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("fiber_g", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.total_sugar_g", {
                 header: () => <span>Total Sugar (g)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("total_sugar_g", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.added_sugar_g", {
                 header: () => <span>Added Sugar (g)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("added_sugar_g", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.protein_g", {
                 header: () => <span>Protein (g)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("protein_g", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.vitamin_d_mcg", {
                 header: () => <span>Vitamin D (mcg)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("vitamin_d_mcg", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.calcium_mg", {
                 header: () => <span>Calcium (mg)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("calcium_mg", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.iron_mg", {
                 header: () => <span>Iron (mg)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("iron_mg", info.getValue()),
                 size: 80,
             }),
             columnHelper.accessor("nutrition.potassium_mg", {
                 header: () => <span>Potassium (mg)</span>,
-                cell: info => info.getValue(),
+                cell: info => formatNutritionAmount("potassium_mg", info.getValue()),
                 size: 80,
             }),
         ],

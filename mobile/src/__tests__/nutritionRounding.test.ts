@@ -10,12 +10,12 @@ describe.each([['mobile', mobile], ['web', web]] as const)('%s FDA display round
     ...['total_fat_g', 'saturated_fat_g', 'trans_fat_g'].flatMap(field =>
       ([[0.49, '0'], [0.5, '0.5'], [0.75, '1'], [4.74, '4.5'], [4.75, '5'], [5, '5'], [5.5, '6']] as const)
         .map(([value, expected]): [string, number, string] => [field, value, expected])),
-    ...([[1.99, '0'], [2, 'less than 5'], [4.99, 'less than 5'], [5, 'less than 5'], [5.01, '5'], [7.5, '10']] as const)
+    ...([[1.99, '0'], [2, '<5'], [4.99, '<5'], [5, '<5'], [5.01, '5'], [7.5, '10']] as const)
       .map(([value, expected]): [string, number, string] => ['cholesterol_mg', value, expected]),
     ...([[4.99, '0'], [5, '5'], [7.5, '10'], [137.5, '140'], [140, '140'], [140.01, '140'], [145, '150']] as const)
       .map(([value, expected]): [string, number, string] => ['sodium_mg', value, expected]),
     ...['total_carbs_g', 'fiber_g', 'total_sugar_g', 'added_sugar_g', 'protein_g'].flatMap(field =>
-      ([[0.49, '0'], [0.5, 'less than 1'], [0.99, 'less than 1'], [1, '1'], [1.5, '2']] as const)
+      ([[0.49, '0'], [0.5, '<1'], [0.99, '<1'], [1, '1'], [1.5, '2']] as const)
         .map(([value, expected]): [string, number, string] => [field, value, expected])),
     ['vitamin_d_mcg', 0.399, '0'], ['vitamin_d_mcg', 0.4, '0.4'], ['vitamin_d_mcg', 2.15, '2.2'], ['vitamin_d_mcg', 2, '2'],
     ['iron_mg', 0.359, '0'], ['iron_mg', 0.36, '0.4'], ['iron_mg', 1.25, '1.3'],

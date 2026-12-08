@@ -1,3 +1,4 @@
+import { formatNutritionAmount } from "../utils/nutritionRounding";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Row,
@@ -101,7 +102,7 @@ const recipePickerColumns = [
                 header: () => <span>Calories</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(0);
+                    return formatNutritionAmount("calories", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -109,7 +110,7 @@ const recipePickerColumns = [
                 header: () => <span>Total Fat (g)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("total_fat_g", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -117,7 +118,7 @@ const recipePickerColumns = [
                 header: () => <span>Sat. Fat (g)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("saturated_fat_g", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -125,7 +126,7 @@ const recipePickerColumns = [
                 header: () => <span>Trans Fat (g)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("trans_fat_g", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -133,7 +134,7 @@ const recipePickerColumns = [
                 header: () => <span>Cholest. (mg)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(0);
+                    return formatNutritionAmount("cholesterol_mg", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -141,7 +142,7 @@ const recipePickerColumns = [
                 header: () => <span>Sodium (mg)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(0);
+                    return formatNutritionAmount("sodium_mg", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -149,7 +150,7 @@ const recipePickerColumns = [
                 header: () => <span>Total Carbs (g)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("total_carbs_g", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -157,7 +158,7 @@ const recipePickerColumns = [
                 header: () => <span>Fiber (g)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("fiber_g", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -165,7 +166,7 @@ const recipePickerColumns = [
                 header: () => <span>Total Sugar (g)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("total_sugar_g", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -173,7 +174,7 @@ const recipePickerColumns = [
                 header: () => <span>Added Sugar (g)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("added_sugar_g", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -181,7 +182,7 @@ const recipePickerColumns = [
                 header: () => <span>Protein (g)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("protein_g", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -189,7 +190,7 @@ const recipePickerColumns = [
                 header: () => <span>Vitamin D (mcg)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("vitamin_d_mcg", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -197,7 +198,7 @@ const recipePickerColumns = [
                 header: () => <span>Calcium (mg)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(0);
+                    return formatNutritionAmount("calcium_mg", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -205,7 +206,7 @@ const recipePickerColumns = [
                 header: () => <span>Iron (mg)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(1);
+                    return formatNutritionAmount("iron_mg", info.getValue() / servings);
                 },
                 size: 80,
             }),
@@ -213,7 +214,7 @@ const recipePickerColumns = [
                 header: () => <span>Potassium (mg)</span>,
                 cell: info => {
                     const servings = info.row.original.servings || 1;
-                    return (info.getValue() / servings).toFixed(0);
+                    return formatNutritionAmount("potassium_mg", info.getValue() / servings);
                 },
                 size: 80,
             }),

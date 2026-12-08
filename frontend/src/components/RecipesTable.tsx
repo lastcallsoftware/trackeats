@@ -1,3 +1,4 @@
+import { formatNutritionAmount } from "../utils/nutritionRounding";
 import { 
     VisibilityState,
     createColumnHelper, 
@@ -136,7 +137,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(0);
+                    return formatNutritionAmount("calories", val / servings);
                 },
                 size: 80
             }),
@@ -145,7 +146,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("total_fat_g", val / servings);
                 },
                 size: 80
             }),
@@ -154,7 +155,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("saturated_fat_g", val / servings);
                 },
                 size: 80
             }),
@@ -163,7 +164,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("trans_fat_g", val / servings);
                 },
                 size: 80
             }),
@@ -172,7 +173,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(0);
+                    return formatNutritionAmount("cholesterol_mg", val / servings);
                 },
                 size: 80
             }),
@@ -181,7 +182,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(0);
+                    return formatNutritionAmount("sodium_mg", val / servings);
                 },
                 size: 80
             }),
@@ -190,7 +191,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("total_carbs_g", val / servings);
                 },
                 size: 80
             }),
@@ -199,7 +200,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("fiber_g", val / servings);
                 },
                 size: 80
             }),
@@ -208,7 +209,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("total_sugar_g", val / servings);
                 },
                 size: 80
             }),
@@ -217,7 +218,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("added_sugar_g", val / servings);
                 },
                 size: 80
             }),
@@ -226,7 +227,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("protein_g", val / servings);
                 },
                 size: 80
             }),
@@ -235,7 +236,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("vitamin_d_mcg", val / servings);
                 },
                 size: 80
             }),
@@ -244,7 +245,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(0);
+                    return formatNutritionAmount("calcium_mg", val / servings);
                 },
                 size: 80
             }),
@@ -253,7 +254,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(1);
+                    return formatNutritionAmount("iron_mg", val / servings);
                 },
                 size: 80
             }),
@@ -262,7 +263,7 @@ const columns = [
                 cell: info => {
                     const servings = info.row.original.servings || 1;
                     const val = info.getValue();
-                    return (val / servings).toFixed(0);
+                    return formatNutritionAmount("potassium_mg", val / servings);
                 },
                 size: 80
             }),
