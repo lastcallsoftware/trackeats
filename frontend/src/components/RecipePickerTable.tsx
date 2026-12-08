@@ -90,12 +90,18 @@ const recipePickerColumns = [
             }),
             columnHelper.accessor("nutrition.serving_size_imperial", {
                 header: () => <span>Serving Size (oz)</span>,
-                cell: info => info.getValue(),
+                cell: info => {
+                    const servings = info.row.original.servings || 1;
+                    return info.getValue() / servings;
+                },
                 size: 80,
             }),
             columnHelper.accessor("nutrition.serving_size_metric", {
                 header: () => <span>Serving Size (g)</span>,
-                cell: info => info.getValue(),
+                cell: info => {
+                    const servings = info.row.original.servings || 1;
+                    return info.getValue() / servings;
+                },
                 size: 80,
             }),
             columnHelper.accessor("nutrition.calories", {
