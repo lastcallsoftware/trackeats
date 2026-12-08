@@ -99,6 +99,35 @@ def test_foundation_nlea_fat_can_be_previewed_and_imported(
     assert food.primary_nutrition.calories == 843
 
 
+def test_edit_without_import_metadata_preserves_fdc_identity(fdc_app: Flask) -> None:
+    client = fdc_app.test_client()
+    imported = client.post("/api/import/fdc/import", json={"fdc_ids": [10]}).get_json()
+    food_id = imported["items"][0]["food_id"]
+    food = models.Food.get_by_user_source_fdc_id(1, "usda_fdc", 10)
+    assert food is not None
+    payload = food.json()
+    models.db.session.commit()
+    for field in ("source", "fdc_id", "fdc_data_type"):
+        payload.pop(field)
+    payload["name"] = "Manually corrected name"
+
+    response = client.put("/api/food", json=payload)
+
+    assert response.status_code == 200
+    edited = response.get_json()
+    assert edited["name"] == "Manually corrected name"
+    assert edited["source"] == "usda_fdc"
+    assert edited["fdc_id"] == 10
+    assert edited["fdc_data_type"] == "Foundation"
+    repeated = client.post("/api/import/fdc/import", json={"fdc_ids": [10]}).get_json()
+    assert repeated["created_count"] == 0
+    assert repeated["skipped_count"] == 1
+    stored = models.Food.get_by_user_source_fdc_id(1, "usda_fdc", 10)
+    assert stored is not None
+    assert stored.id == food_id
+    assert stored.name == "Manually corrected name"
+
+
 def test_repeated_import_skips_existing_and_preserves_manual_edits(fdc_app: Flask) -> None:
     client = fdc_app.test_client()
     assert client.post("/api/import/fdc/import", json={"fdc_ids": [10]}).get_json()["created_count"] == 1

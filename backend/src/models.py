@@ -1243,6 +1243,14 @@ class Food(db.Model):
             if not primary_nutrition:
                 raise ValueError(f"Primary Nutrition record for Food {food_id} not found")
 
+            # Edit forms omit import metadata; retain stored identity for fields
+            # absent from the request so manual edits preserve duplicate protection.
+            food = food.model_copy(update={
+                field: getattr(food_dao, field)
+                for field in ("source", "fdc_id", "fdc_data_type")
+                if field not in food.model_fields_set
+            })
+
             # Update the data fields from schema
             food_dao.from_schema(user_id, food)
 
