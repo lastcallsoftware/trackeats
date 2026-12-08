@@ -7,6 +7,7 @@ import Select from "@mui/material/Select";
 import MenuItem from "@mui/material/MenuItem";
 import { INutrition, INutritionAlternative } from "@/contexts/DataProvider";
 import { DAILY_VALUES } from "../utils/dailyValues";
+import { formatNutritionAmount, formatNutritionPercent } from "../utils/nutritionRounding";
 
 // Format a value to two significant digits
 const formatSignificantDigit = (value: number | null | undefined): string => {
@@ -167,27 +168,27 @@ export const NutritionLabel: React.FC<{
       </Typography>
       <Divider sx={{ borderBottomWidth: 2, my: 1 }} />
       <Typography variant="h4" sx={{ fontWeight: 900, mb: 0.5 }}>
-        {Math.round(n.calories)} <span style={{ fontSize: 18, fontWeight: 400 }}>Calories</span>
+        {formatNutritionAmount("calories", n.calories)} <span style={{ fontSize: 18, fontWeight: 400 }}>Calories</span>
       </Typography>
       <Divider sx={{ borderBottomWidth: 2, my: 1 }} />
       <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.5 }}>
         % Daily Value*
       </Typography>
       <Box sx={{ ml: 1 }}>
-        <LabelRow label="Total Fat" value={n.total_fat_g} unit="g" dv={DAILY_VALUES.total_fat_g} dvDivisor={dvDivisor} />
-        <LabelRow label="Saturated Fat" value={n.saturated_fat_g} unit="g" dv={DAILY_VALUES.saturated_fat_g} indent dvDivisor={dvDivisor} />
-        <LabelRow label="Trans Fat" value={n.trans_fat_g} unit="g" dv={DAILY_VALUES.trans_fat_g} indent dvDivisor={dvDivisor} />
-        <LabelRow label="Cholesterol" value={n.cholesterol_mg} unit="mg" dv={DAILY_VALUES.cholesterol_mg} dvDivisor={dvDivisor} />
-        <LabelRow label="Sodium" value={n.sodium_mg} unit="mg" dv={DAILY_VALUES.sodium_mg} dvDivisor={dvDivisor} />
-        <LabelRow label="Total Carbohydrate" value={n.total_carbs_g} unit="g" dv={DAILY_VALUES.total_carbs_g} dvDivisor={dvDivisor} />
-        <LabelRow label="Dietary Fiber" value={n.fiber_g} unit="g" dv={DAILY_VALUES.fiber_g} indent dvDivisor={dvDivisor} />
-        <LabelRow label="Total Sugars" value={n.total_sugar_g} unit="g" dv={DAILY_VALUES.total_sugar_g} indent dvDivisor={dvDivisor} />
-        <LabelRow label="Added Sugars" value={n.added_sugar_g} unit="g" dv={DAILY_VALUES.added_sugar_g} indent dvDivisor={dvDivisor} />
-        <LabelRow label="Protein" value={n.protein_g} unit="g" dv={DAILY_VALUES.protein_g} dvDivisor={dvDivisor} />
-        <LabelRow label="Vitamin D" value={n.vitamin_d_mcg} unit="mcg" dv={DAILY_VALUES.vitamin_d_mcg} dvDivisor={dvDivisor} />
-        <LabelRow label="Calcium" value={n.calcium_mg} unit="mg" dv={DAILY_VALUES.calcium_mg} dvDivisor={dvDivisor} />
-        <LabelRow label="Iron" value={n.iron_mg} unit="mg" dv={DAILY_VALUES.iron_mg} dvDivisor={dvDivisor} />
-        <LabelRow label="Potassium" value={n.potassium_mg} unit="mg" dv={DAILY_VALUES.potassium_mg} dvDivisor={dvDivisor} />
+        <LabelRow label="Total Fat" field="total_fat_g" value={n.total_fat_g} unit="g" dv={DAILY_VALUES.total_fat_g} dvDivisor={dvDivisor} />
+        <LabelRow label="Saturated Fat" field="saturated_fat_g" value={n.saturated_fat_g} unit="g" dv={DAILY_VALUES.saturated_fat_g} indent dvDivisor={dvDivisor} />
+        <LabelRow label="Trans Fat" field="trans_fat_g" value={n.trans_fat_g} unit="g" dv={DAILY_VALUES.trans_fat_g} indent dvDivisor={dvDivisor} />
+        <LabelRow label="Cholesterol" field="cholesterol_mg" value={n.cholesterol_mg} unit="mg" dv={DAILY_VALUES.cholesterol_mg} dvDivisor={dvDivisor} />
+        <LabelRow label="Sodium" field="sodium_mg" value={n.sodium_mg} unit="mg" dv={DAILY_VALUES.sodium_mg} dvDivisor={dvDivisor} />
+        <LabelRow label="Total Carbohydrate" field="total_carbs_g" value={n.total_carbs_g} unit="g" dv={DAILY_VALUES.total_carbs_g} dvDivisor={dvDivisor} />
+        <LabelRow label="Dietary Fiber" field="fiber_g" value={n.fiber_g} unit="g" dv={DAILY_VALUES.fiber_g} indent dvDivisor={dvDivisor} />
+        <LabelRow label="Total Sugars" field="total_sugar_g" value={n.total_sugar_g} unit="g" dv={DAILY_VALUES.total_sugar_g} indent dvDivisor={dvDivisor} />
+        <LabelRow label="Added Sugars" field="added_sugar_g" value={n.added_sugar_g} unit="g" dv={DAILY_VALUES.added_sugar_g} indent dvDivisor={dvDivisor} />
+        <LabelRow label="Protein" field="protein_g" value={n.protein_g} unit="g" dv={DAILY_VALUES.protein_g} dvDivisor={dvDivisor} />
+        <LabelRow label="Vitamin D" field="vitamin_d_mcg" value={n.vitamin_d_mcg} unit="mcg" dv={DAILY_VALUES.vitamin_d_mcg} dvDivisor={dvDivisor} />
+        <LabelRow label="Calcium" field="calcium_mg" value={n.calcium_mg} unit="mg" dv={DAILY_VALUES.calcium_mg} dvDivisor={dvDivisor} />
+        <LabelRow label="Iron" field="iron_mg" value={n.iron_mg} unit="mg" dv={DAILY_VALUES.iron_mg} dvDivisor={dvDivisor} />
+        <LabelRow label="Potassium" field="potassium_mg" value={n.potassium_mg} unit="mg" dv={DAILY_VALUES.potassium_mg} dvDivisor={dvDivisor} />
       </Box>
       <Divider sx={{ borderBottomWidth: 2, my: 1 }} />
       <Typography variant="caption" sx={{ color: "#555" }}>
@@ -198,6 +199,7 @@ export const NutritionLabel: React.FC<{
 };
 
 type LabelRowProps = {
+  field: keyof typeof DAILY_VALUES;
   label: string;
   value: number;
   unit: string;
@@ -206,18 +208,10 @@ type LabelRowProps = {
   dvDivisor?: number;
 };
 
-function formatNutrientValue(value: number): string {
-  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
-}
-
-const LabelRow: React.FC<LabelRowProps> = ({ label, value, unit, dv, indent, dvDivisor }) => {
-  // Compute %DV if dv is a positive number and not null/undefined/0
-  let percent: string | null = null;
-  const divisor = dvDivisor && dvDivisor > 0 ? dvDivisor : 1;
-  if (dv && dv > 0) {
-    percent = Math.round((value / (dv * divisor)) * 100) + "%";
-  }
-  const displayValue = formatNutrientValue(value);
+const LabelRow: React.FC<LabelRowProps> = ({ label, field, value, unit, dv, indent, dvDivisor }) => {
+  // Compute %DV from the unrounded amount when a Daily Value is established.
+  const percent = formatNutritionPercent(field, value, dv, dvDivisor);
+  const displayValue = formatNutritionAmount(field, value);
   return (
     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", pl: indent ? 2 : 0, fontSize: 15, fontWeight: indent ? 400 : 700, mb: 0.2 }}>
       <span>

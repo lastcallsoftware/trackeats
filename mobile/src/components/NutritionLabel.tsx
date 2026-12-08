@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { ScrollView, Text, View, Pressable } from 'react-native';
 import { INutrition, INutritionAlternative } from '@/types/food';
+import { formatNutritionAmount } from '@/utils/nutritionRounding';
 
 // Map INutrition field names to display labels in USDA order
 const NUTRITION_FIELD_LABELS: Record<keyof INutrition, string> = {
@@ -245,7 +246,7 @@ export const NutritionLabel: React.FC<NutritionLabelProps> = ({
               fontWeight: emphasizeCalories && field === 'calories' ? '800' : '600',
             }}
           >
-            {formatValue(activeNutrition[field])}
+            {formatNutritionAmount(field, activeNutrition[field] as number)}
           </Text>
         </View>
       ))}
