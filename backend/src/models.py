@@ -1059,9 +1059,14 @@ class Food(db.Model):
 
     @staticmethod
     def get_all_for_user(user_id: int) -> list[Food]:
+        return Food.get_all_for_users([user_id])
+
+
+    @staticmethod
+    def get_all_for_users(user_ids: list[int]) -> list[Food]:
         food_daos = db.session.scalars(
             db.select(Food)
-            .where(Food.user_id == user_id)
+            .where(Food.user_id.in_(user_ids))
             .order_by(Food.group, Food.name, Food.subtype)
         ).all()
         return list(food_daos)
@@ -1080,7 +1085,12 @@ class Food(db.Model):
 
     @staticmethod
     def get(user_id: int, food_id: int) -> Food:
-        food_dao = db.session.scalar(db.select(Food).where(Food.user_id == user_id).where(Food.id == food_id).order_by("group", "name", "subtype"))
+        return Food.get_for_users([user_id], food_id)
+
+
+    @staticmethod
+    def get_for_users(user_ids: list[int], food_id: int) -> Food:
+        food_dao = db.session.scalar(db.select(Food).where(Food.user_id.in_(user_ids)).where(Food.id == food_id).order_by("group", "name", "subtype"))
         if not food_dao:
             raise ValueError(f"Food record not found for ID {food_id}")
         return food_dao

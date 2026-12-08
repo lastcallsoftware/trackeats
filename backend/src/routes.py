@@ -204,6 +204,17 @@ def _get_effective_food_owner_id() -> int:
     return _get_request_user_id()
 
 
+def _get_readable_food_owner_ids() -> list[int]:
+    """Include the shared catalog for readonly guests without widening write access."""
+    owner_ids = [_get_effective_food_owner_id()]
+    roles = _roles_from_claims(cast(dict[str, Any], get_jwt()))
+    if Data.ROLE_READONLY in roles:
+        catalog_user_id = _get_catalog_user_id()
+        if catalog_user_id not in owner_ids:
+            owner_ids.append(catalog_user_id)
+    return owner_ids
+
+
 def _is_admin_request() -> bool:
     claims = cast(dict[str, Any], get_jwt())
     roles = _roles_from_claims(claims)
@@ -1374,15 +1385,15 @@ def whoami():
 @log_route
 def get_foods():
     """
-    Get all Foods for this user
+    Get all Foods visible to this user, including the catalog for readonly guests.
     """
     foods: list[Any] = []
     try:
         with db.session.begin():
-            owner_id = _get_effective_food_owner_id()
+            owner_ids = _get_readable_food_owner_ids()
 
-            # Get all the Foods associated with that owner_id
-            food_daos = Food.get_all_for_user(owner_id)
+            # Get all the Foods associated with the readable owners.
+            food_daos = Food.get_all_for_users(owner_ids)
             for food_dao in food_daos:
                 foods.append(food_dao.json())
     except Exception as e:
@@ -1400,13 +1411,13 @@ def get_foods():
 @log_route
 def get_food(food_id:int):
     """
-    Get one particular Food
+    Get one particular Food visible to this user.
     """
     try:
         with db.session.begin():
-            owner_id = _get_effective_food_owner_id()
+            owner_ids = _get_readable_food_owner_ids()
 
-            food_dao = Food.get(owner_id, food_id)
+            food_dao = Food.get_for_users(owner_ids, food_id)
             food = food_dao.json()
     except Exception as e:
         msg = f"Food record could not be retrieved: {str(e)}"

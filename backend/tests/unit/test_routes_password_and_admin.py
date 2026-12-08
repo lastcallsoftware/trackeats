@@ -497,7 +497,15 @@ def test_fdc_preview_discards_invalid_food_without_losing_valid_food(
     assert response.status_code == 200
     payload = response.get_json()
     assert [item["fdcId"] for item in payload["items"]] == [2]
-    assert payload["failures"] == [{"fdc_id": 1, "error": "USDA record is missing core nutrition data", "retryable": False}]
+    assert payload["failures"] == [{
+        "fdc_id": 1,
+        "error": (
+            "USDA record is missing core nutrition data: no usable values for calories, "
+            "protein, carbohydrate, total fat, or sodium were found. "
+            "Choose another USDA record or add the food manually with nutrition from its label."
+        ),
+        "retryable": False,
+    }]
 
 
 def test_fdc_import_rejects_the_same_invalid_food(
@@ -518,7 +526,14 @@ def test_fdc_import_rejects_the_same_invalid_food(
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["imported_count"] == 0
-    assert payload["failures"] == [{"fdc_id": 1, "error": "USDA record is missing core nutrition data"}]
+    assert payload["failures"] == [{
+        "fdc_id": 1,
+        "error": (
+            "USDA record is missing core nutrition data: no usable values for calories, "
+            "protein, carbohydrate, total fat, or sodium were found. "
+            "Choose another USDA record or add the food manually with nutrition from its label."
+        ),
+    }]
 
 
 @pytest.mark.parametrize("retryable", [False, True])

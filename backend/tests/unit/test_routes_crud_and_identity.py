@@ -97,7 +97,7 @@ def test_food_crud_endpoints(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPa
     def _get_id(username: str) -> int:
         return 1
 
-    def _get_all_for_user(user_id: int) -> list[_JsonDao]:
+    def _get_all_for_users(user_ids: list[int]) -> list[_JsonDao]:
         return [_JsonDao({"id": 10, "name": "A"}), _JsonDao({"id": 11, "name": "B"})]
 
     def _get_food(user_id: int, food_id: int) -> object:
@@ -118,7 +118,8 @@ def test_food_crud_endpoints(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(routes.User, "get_id", staticmethod(_get_id))
     monkeypatch.setattr(routes.User, "get_id_by_email", staticmethod(_get_id))
     monkeypatch.setattr(routes.User, "get_id_by_email", staticmethod(_get_id))
-    monkeypatch.setattr(routes.Food, "get_all_for_user", staticmethod(_get_all_for_user))
+    monkeypatch.setattr(routes.Food, "get_all_for_users", staticmethod(_get_all_for_users))
+    monkeypatch.setattr(routes.Food, "get_for_users", staticmethod(lambda user_ids, food_id: _get_food(user_ids[0], food_id)))
     monkeypatch.setattr(routes.Food, "get", staticmethod(_get_food))
     monkeypatch.setattr(routes.Food, "add", staticmethod(_add_food))
     monkeypatch.setattr(routes.Food, "update", staticmethod(_update_food))
