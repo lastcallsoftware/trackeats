@@ -109,7 +109,7 @@ def test_import_starter_flag_for_new_and_existing_foods(
         id=10, user_id=5, serving_size_description="serving", calories=50,
     ))
     models.db.session.execute(models.db.insert(models.FoodServing).values(
-        food_id=10, nutrition_id=10, serving_value=1, serving_unit="serving",
+        user_id=5, food_id=10, nutrition_id=10, serving_value=1, serving_unit="serving",
         serving_unit_kind="solid", ordinal=0, is_primary=True,
     ))
     models.db.session.commit()

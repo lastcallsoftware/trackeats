@@ -63,6 +63,7 @@ erDiagram
 
     food_serving {
         int id PK
+        int user_id FK
         int food_id FK
         int nutrition_id FK
         float serving_value
@@ -135,6 +136,7 @@ erDiagram
 
     user ||..o{ preferences : "user_id"
     user ||..o{ food : "user_id"
+    user ||..o{ food_serving : "user_id"
     food ||..o{ food_serving : "food_id"
     nutrition ||..o{ food_serving : "nutrition_id"
     user ||..o{ nutrition : "user_id"
@@ -153,8 +155,8 @@ erDiagram
 
 ## How the tables fit together
 
-- **Ownership:** `user` owns food, nutrition, preferences, ingredients, and daily log entries. Recipe ownership is nullable in the database.
-- **Food servings:** `food` contains identity, classification, package measurements, and price. Each `food_serving` belongs to one food and links to one nutrition record. The primary serving supplies the food’s default nutrition; other rows describe additional serving options. The application expects exactly one primary serving per food; the current database model does not enforce that rule with a unique constraint.
+- **Ownership:** `user` owns food, food servings, nutrition, preferences, ingredients, and daily log entries. Recipe ownership is nullable in the database.
+- **Food servings:** `food` contains identity, classification, package measurements, and price. Each `food_serving` stores a required `user_id` matching its food’s owner, belongs to one food, and links to one nutrition record. The primary serving supplies the food’s default nutrition; other rows describe additional serving options. The application expects exactly one primary serving per food; the current database model does not enforce that rule with a unique constraint.
 - **Import identity:** each `(user_id, source, fdc_id)` combination is unique when source and USDA ID are present. This prevents duplicate imports for an owner while allowing separate users to hold copies and manual foods to omit import identity.
 - **Nutrition:** `nutrition` holds serving measurements, calories, and nutrients. Its foreign keys from servings, recipes, and daily log entries are not unique, so the database permits multiple records to reference the same nutrition row. Separate nutrition rows for food servings are an application convention.
 - **Recipes:** `recipe.nutrition_id` links directly to stored nutrition totals for the whole recipe, calculated from its ingredients. `parent_recipe_id` optionally links a variation to its original recipe.
@@ -164,6 +166,6 @@ erDiagram
 
 ## Naming and scope
 
-`food_serving` was previously named `nutrition_alternative`. Databases must apply the rename migration to match this diagram. The existing API field and ORM collection are still called `nutrition_alternatives` for compatibility.
+`food_serving` was previously named `nutrition_alternative`. Databases must apply the rename migration and the subsequent serving ownership migration to match this diagram. The existing API field and ORM collection are still called `nutrition_alternatives` for compatibility.
 
 Food groups, unit kinds, and user statuses are enum columns rather than separate tables. This diagram shows foreign-key structure, not cascade/deletion behavior or every application validation rule.

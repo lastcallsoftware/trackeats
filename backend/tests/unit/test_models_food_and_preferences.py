@@ -448,3 +448,38 @@ def test_usda_liquid_import_persists_explicit_primary_units(monkeypatch: pytest.
     assert primary.serving_unit == "fl oz" and primary.serving_value == 8
     nutrition = next(n for n in session.added if isinstance(n, models.Nutrition))
     assert float(nutrition.serving_size_metric) == pytest.approx(236.588, abs=0.01)
+
+
+@pytest.mark.parametrize("with_alternatives", [False, True])
+@pytest.mark.parametrize("updating", [False, True])
+def test_food_servings_use_the_authenticated_owner(
+    monkeypatch: pytest.MonkeyPatch, with_alternatives: bool, updating: bool,
+) -> None:
+    session = _SessionStub()
+    monkeypatch.setattr(models.db, "session", session, raising=False)
+    request = _food_request_with_alternatives() if with_alternatives else _food_request()
+    if updating:
+        food = models.Food(user_id=42)
+        food.id = 7
+        food.from_schema(42, request)
+        session.get_map[(models.Food, 7)] = food
+        request.id = 7
+        models.Food.update(42, request)
+    else:
+        models.Food.add(42, request)
+
+    servings = [row for row in session.added if isinstance(row, models.FoodServing)]
+    assert len(servings) == (2 if with_alternatives else 1)
+    assert all(row.user_id == 42 for row in servings)
+
+
+def test_food_update_rejects_another_owners_food(monkeypatch: pytest.MonkeyPatch) -> None:
+    session = _SessionStub()
+    monkeypatch.setattr(models.db, "session", session, raising=False)
+    session.get_map[(models.Food, 7)] = models.Food(user_id=42)
+
+    with pytest.raises(ValueError, match="does not belong to this user"):
+        models.Food.update(1, _food_request(food_id=7))
+
+    assert session.added == []
+    assert session.deleted == []

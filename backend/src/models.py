@@ -1197,7 +1197,7 @@ class Food(db.Model):
                     ordinal = alt_request.ordinal
                     is_primary = False
 
-                alt_dao = FoodServing()
+                alt_dao = FoodServing(user_id=user_id)
                 alt_dao.food_id = new_food_dao.id
                 alt_dao.nutrition_id = alt_nutrition.id
                 alt_dao.serving_value = serving_value
@@ -1299,7 +1299,7 @@ class Food(db.Model):
                         db.session.add(alt_nutrition)
                         db.session.flush()
 
-                    alt_dao = FoodServing()
+                    alt_dao = FoodServing(user_id=user_id)
                     alt_dao.food_id = food_id
                     alt_dao.nutrition_id = alt_nutrition.id
                     alt_dao.serving_value = alt_request.serving_value
@@ -1311,7 +1311,7 @@ class Food(db.Model):
             else:
                 # Back-compat: no alternatives provided, create a single primary
                 # alternative from the Food's primary Nutrition record.
-                alt_dao = FoodServing()
+                alt_dao = FoodServing(user_id=user_id)
                 alt_dao.food_id = food_id
                 alt_dao.nutrition_id = primary_nutrition.id
                 alt_dao.serving_value = 1.0
@@ -2184,6 +2184,7 @@ class DailyLogItem(db.Model):
 ##############################
 class FoodServing(db.Model):
     """
+    Each serving stores its owner in user_id, matching the owning Food.
     A Food can have multiple serving size "views", each backed by its own
     complete Nutrition record.  This table is the sole source of truth for a
     Food's Nutrition: the serving with is_primary=1 is the default serving
@@ -2205,6 +2206,7 @@ class FoodServing(db.Model):
     __tablename__ = "food_serving"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     food_id: Mapped[int] = mapped_column(db.Integer, db.ForeignKey("food.id"), nullable=False)
     nutrition_id: Mapped[int] = mapped_column(db.Integer, db.ForeignKey("nutrition.id"), nullable=False)
     serving_value: Mapped[float] = mapped_column(db.Float, nullable=False)
