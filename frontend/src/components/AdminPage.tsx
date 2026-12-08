@@ -33,6 +33,7 @@ import DataPageLayout from './DataPageLayout';
 import USDAFoodsTable from './USDAFoodsTable';
 import { NutritionLabel } from './NutritionLabel';
 import { INutrition, INutritionAlternative } from '@/contexts/DataProvider';
+import { useData } from '@/utils/useData';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -152,6 +153,7 @@ function statusColor(status: string): 'success' | 'warning' | 'error' | 'default
 // ── Component ─────────────────────────────────────────────────────────────────
 
 function AdminPage() {
+    const { refreshFoods } = useData();
     const [users, setUsers]           = useState<UserRecord[]>([]);
     const [loading, setLoading]       = useState(true);
     const [error, setError]           = useState<string | null>(null);
@@ -318,6 +320,9 @@ function AdminPage() {
             ]);
             setFdcResults(prev => prev.map(food => importedIds.has(food.fdcId) ? { ...food, alreadyImported: true } : food));
             setFdcSelectedIds(prev => new Set([...prev].filter(id => !importedIds.has(id))));
+            if (res.data.imported_count > 0) {
+                await refreshFoods();
+            }
         } catch (err: unknown) {
             const msg = axios.isAxiosError(err)
                 ? (err.response?.data?.msg ?? err.message)

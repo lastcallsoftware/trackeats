@@ -253,6 +253,7 @@ export type DataContextType = {
     getPreferences: (context: string) => Promise<void>;
     updatePreferences: (context: string, prefs: Record<string, unknown>) => Promise<void>;
     addFood: (food: IFood) => Promise<void>;
+    refreshFoods: () => Promise<void>;
     updateFood: (food: IFood) => Promise<void>;
     deleteFood: (food_id: number) => Promise<void>;
     setStarterFoods: (foodIds: number[], starterFood: boolean) => Promise<boolean>;
@@ -822,6 +823,7 @@ export const DataProvider: React.FC<{children: React.ReactNode}> = ({children}) 
             getPreferences,
             updatePreferences,
             addFood, 
+            refreshFoods: getFoods,
             updateFood, 
             deleteFood,
             setStarterFoods,
