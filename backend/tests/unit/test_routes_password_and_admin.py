@@ -392,32 +392,6 @@ def test_db_load_admin_happy_path(bare_flask_app: Flask, monkeypatch: pytest.Mon
     assert resp["msg"] == "Data load complete"
 
 
-def test_db_export_admin_happy_path(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    _mock_session(monkeypatch)
-    _set_admin_claims(monkeypatch, True)
-
-    called: dict[str, int] = {}
-
-    def _get_id(username: str) -> int:
-        _ = username
-        return 5
-
-    monkeypatch.setattr(routes.User, "get_id", staticmethod(_get_id))
-    monkeypatch.setattr(routes.User, "get_id_by_email", staticmethod(_get_id))
-
-    def _export(user_id: int) -> None:
-        called["user_id"] = user_id
-
-    monkeypatch.setattr(routes.Data, "export", staticmethod(_export))
-
-    with bare_flask_app.test_request_context("/api/db/export?username=alice", method="GET"):
-        resp, status = cast(tuple[dict[str, str], int], routes.db_export())
-
-    assert status == 200
-    assert called == {"user_id": 5}
-    assert resp["msg"] == "Data export complete"
-
-
 def test_sendmail_admin_happy_path(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     _mock_session(monkeypatch)
     _set_admin_claims(monkeypatch, True)

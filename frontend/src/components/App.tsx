@@ -40,6 +40,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import SettingsIcon from '@mui/icons-material/Settings';
 import { AUTH_CHANGED_EVENT } from '@/utils/constants';
 import { Toast } from './Toast';
+import DataTransferDialog, { type TransferMode } from './DataTransferDialog';
 
 //console.log("process.env.NODE_ENV:", process.env.NODE_ENV)
 console.log("import.meta.env.MODE:", import.meta.env.MODE)
@@ -76,6 +77,7 @@ function App() {
     const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
     const [optionsAnchorEl, setOptionsAnchorEl] = useState<null | HTMLElement>(null);
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const [transferMode, setTransferMode] = useState<TransferMode | null>(null);
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -117,6 +119,11 @@ function App() {
 
     const handleOptionsOpen = (e: React.MouseEvent<HTMLElement>) => setOptionsAnchorEl(e.currentTarget);
     const handleOptionsClose = () => setOptionsAnchorEl(null);
+
+    const openTransfer = (mode: TransferMode) => {
+        handleOptionsClose();
+        setTransferMode(mode);
+    };
 
     const handleDeleteAccountClick = () => {
         setOptionsAnchorEl(null);
@@ -291,6 +298,8 @@ function App() {
                                         <MenuItem onClick={() => { handleOptionsClose(); navigate('/change_password'); }}>Change password</MenuItem>
                                     ) : null}
                                     <MenuItem onClick={handleRecalculateRecipes} disabled={!canWrite || isRecalculatingRecipes}>Recalculate recipes</MenuItem>
+                                    <MenuItem onClick={() => openTransfer('export')}>Export my data</MenuItem>
+                                    <MenuItem onClick={() => openTransfer('import')} disabled={!canWrite}>Import my data</MenuItem>
                                     <MenuItem onClick={handleDeleteAccountClick} disabled={!canWrite}>Delete my account</MenuItem>
                                 </Menu>
                                 <Dialog
@@ -378,6 +387,9 @@ function App() {
                 <Typography variant="body1">{overlayMessage}</Typography>
             </Backdrop>
             <Footer />
+            {isAuthenticated && transferMode && (
+                <DataTransferDialog mode={transferMode} onClose={() => setTransferMode(null)} />
+            )}
             <Toast />
         </>
     );

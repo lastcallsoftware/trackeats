@@ -1,0 +1,217 @@
+"""Versioned snapshots of user-owned application data, not login credentials."""
+
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
+from enum import Enum
+from math import isfinite
+from typing import Any, cast
+
+from sqlalchemy import Column, Table, or_, types
+from sqlalchemy.sql import Select
+
+from models import DailyLogItem, Food, FoodServing, Ingredient, Nutrition, Preferences, Recipe, User, db
+
+FORMAT_VERSION = 1
+FORMAT_NAME = "trackeats-data"
+# Parents precede dependents for inserts; deletes use the reverse order.
+TABLES = tuple(cast(Table, model.__table__) for model in (
+    Preferences, Nutrition, Food, Recipe, FoodServing, Ingredient, DailyLogItem,
+))
+USER_FIELDS = ("id", "username", "created_at", "seed_requested", "seed_version", "seeded_at")
+USER_TABLE = cast(Table, User.__table__)
+REFERENCED_TABLES = (Nutrition.__tablename__, Food.__tablename__, Recipe.__tablename__)
+
+
+class TransferError(ValueError):
+    """A file cannot be restored to the requested accounts."""
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, Enum):
+        return value.name
+    return value
+
+
+def _rows(table: Table, user_ids: Select[tuple[int]]) -> list[dict[str, Any]]:
+    statement = db.select(table).where(table.c.user_id.in_(user_ids)).order_by(table.c.id)
+    return [
+        {key: _json_value(value) for key, value in row.items()}
+        for row in db.session.execute(statement).mappings()
+    ]
+
+
+def export_data(user_id: int | None) -> dict[str, Any]:
+    accounts = db.select(User).order_by(User.id)
+    user_ids = db.select(User.id)
+    if user_id is not None:
+        accounts = accounts.where(User.id == user_id)
+        user_ids = user_ids.where(User.id == user_id)
+    return {
+        "format": FORMAT_NAME,
+        "version": FORMAT_VERSION,
+        "user": [
+            {key: _json_value(getattr(user, key)) for key in USER_FIELDS}
+            for user in db.session.scalars(accounts)
+        ],
+        **{table.name: _rows(table, user_ids) for table in TABLES},
+    }
+
+
+def _column_value(column: Column[Any], value: Any) -> Any:
+    """Decode snapshot values without relying on the database to coerce them."""
+    if value is None and column.nullable:
+        return None
+    kind = column.type
+    try:
+        if isinstance(kind, types.Boolean) and type(value) is bool:
+            return value
+        if isinstance(kind, types.Integer) and type(value) is int and -(2**31) <= value < 2**31:
+            return value
+        if isinstance(kind, types.Float) and type(value) in (int, float) and isfinite(value):
+            return value
+        if isinstance(kind, types.Numeric) and not isinstance(kind, types.Float) and type(value) in (str, int, float):
+            number = Decimal(str(value))
+            if number.is_finite() and kind.precision is not None and kind.scale is not None \
+                    and number.copy_abs() < 10 ** (kind.precision - kind.scale):
+                return number
+        if isinstance(kind, types.DateTime) and isinstance(value, str):
+            timestamp = datetime.fromisoformat(value)
+            if timestamp.tzinfo is None:
+                return timestamp
+        if isinstance(kind, types.Date) and isinstance(value, str):
+            return date.fromisoformat(value)
+        if isinstance(kind, types.Enum) and isinstance(value, str) and value in kind.enums:
+            return kind.enum_class[value] if kind.enum_class else value
+        if isinstance(kind, types.String) and not isinstance(kind, types.Enum):
+            if isinstance(value, str) and (kind.length is None or len(value) <= kind.length):
+                return value
+        if isinstance(kind, types.JSON) and isinstance(value, dict):
+            return value
+    except (ValueError, InvalidOperation, OverflowError):
+        pass
+    raise TransferError(f"Invalid {column.table.name}.{column.name} value")
+
+
+def _section(payload: dict[str, Any], table: Table, fields: tuple[str, ...]) -> dict[int, dict[str, Any]]:
+    entries = payload.get(table.name)
+    if not isinstance(entries, list):
+        raise TransferError(f"Missing or invalid {table.name} section")
+    rows: dict[int, dict[str, Any]] = {}
+    for raw in cast(list[Any], entries):
+        if not isinstance(raw, dict) or set(raw) != set(fields):
+            raise TransferError(f"Invalid fields in the {table.name} section")
+        row = {field: _column_value(table.c[field], raw[field]) for field in fields}
+        if row["id"] <= 0 or row["id"] in rows:
+            raise TransferError(f"Invalid or duplicate ID in the {table.name} section")
+        rows[row["id"]] = row
+    return rows
+
+
+def _references(table: Table) -> dict[str, str]:
+    return {
+        fk.parent.name: fk.column.table.name
+        for fk in table.foreign_keys
+        if fk.parent.name != "user_id"
+    }
+
+
+def import_data(payload: Any, user_id: int | None, *, own_only: bool) -> int:
+    """Replace selected app data in the caller's transaction. Accounts must already exist."""
+    if (
+        not isinstance(payload, dict)
+        or payload.get("format") != FORMAT_NAME
+        or type(payload.get("version")) is not int
+        or payload["version"] != FORMAT_VERSION
+    ):
+        raise TransferError("Not a supported TrackEats data file")
+    source_users = _section(payload, USER_TABLE, USER_FIELDS)
+    if own_only and (len(source_users) != 1 or user_id not in source_users):
+        raise TransferError("Choose a data file exported for your account only")
+    if user_id is not None and user_id not in source_users:
+        raise TransferError("This file does not contain data for the selected account")
+    targets = [user_id] if user_id is not None else sorted(source_users)
+    if not targets:
+        raise TransferError("This file contains no accounts")
+
+    users = list(db.session.scalars(
+        db.select(User).where(User.id.in_(targets)).order_by(User.id).with_for_update()
+    ))
+    if len(users) != len(targets) or any(
+        (user.username, user.created_at) != (
+            source_users[user.id]["username"], source_users[user.id]["created_at"]
+        )
+        for user in users
+    ):
+        raise TransferError("The accounts in this file do not match the selected accounts on this server")
+
+    # Uploaded IDs identify records only within the file. No foreign key may
+    # point into another account or fall back to a live row with the same ID.
+    target_ids = set(targets)
+    rows_by_table: dict[str, dict[int, dict[str, Any]]] = {}
+    for table in TABLES:
+        rows = _section(payload, table, tuple(table.c.keys()))
+        if any(row["user_id"] not in source_users for row in rows.values()):
+            raise TransferError(f"Unknown account in the {table.name} section")
+        rows_by_table[table.name] = {key: row for key, row in rows.items() if row["user_id"] in target_ids}
+    for table in TABLES:
+        for key, referenced_table in _references(table).items():
+            for row in rows_by_table[table.name].values():
+                if row[key] is not None:
+                    target = rows_by_table[referenced_table].get(row[key])
+                    if target is None or target["user_id"] != row["user_id"]:
+                        raise TransferError(f"Missing or out-of-account reference in {table.name}.{key}")
+
+    # Refuse replacement if legacy data outside the scope depends on a row
+    # being deleted. In particular, some installed schemas cascade food servings.
+    for table in TABLES:
+        for key, referenced_table in _references(table).items():
+            parent = db.metadata.tables[referenced_table].alias()
+            dependent = db.select(table.c.id).join(parent, table.c[key] == parent.c.id).where(
+                parent.c.user_id.in_(targets),
+                or_(table.c.user_id.not_in(targets), table.c.user_id.is_(None)),
+            ).limit(1)
+            if db.session.scalar(dependent) is not None:
+                raise TransferError("Data outside the selected accounts depends on rows in this import")
+
+    recipe = cast(Table, Recipe.__table__)
+    db.session.execute(recipe.update().where(recipe.c.user_id.in_(targets)).values(parent_recipe_id=None))
+    for table in reversed(TABLES):
+        db.session.execute(table.delete().where(table.c.user_id.in_(targets)))
+
+    new_ids: dict[str, dict[int, int]] = {name: {} for name in REFERENCED_TABLES}
+    parents: list[tuple[int, int]] = []
+    for table in TABLES:
+        references = _references(table)
+        values: list[dict[str, Any]] = []
+        for old_id, row in rows_by_table[table.name].items():
+            record = {key: value for key, value in row.items() if key != "id"}
+            # Variations can be listed before their parents, so link them after all recipes exist.
+            parent_id = record.pop("parent_recipe_id", None)
+            for key, target_table in references.items():
+                ref = record.get(key)
+                record[key] = new_ids[target_table][ref] if ref is not None else None
+            if table.name in new_ids:
+                result = db.session.execute(table.insert().values(record))
+                record_id = result.inserted_primary_key[0]
+                new_ids[table.name][old_id] = record_id
+                if parent_id is not None:
+                    parents.append((record_id, parent_id))
+            else:
+                values.append(record)
+        if values:
+            db.session.execute(table.insert(), values)
+    for child_id, parent_id in parents:
+        db.session.execute(recipe.update().where(recipe.c.id == child_id).values(
+            parent_recipe_id=new_ids[recipe.name][parent_id]
+        ))
+
+    for user in users:
+        source = source_users[user.id]
+        user.seed_requested = source["seed_requested"]
+        user.seed_version = source["seed_version"]
+        user.seeded_at = source["seeded_at"]
+    return len(users)

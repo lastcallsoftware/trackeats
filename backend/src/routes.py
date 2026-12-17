@@ -3,7 +3,7 @@ import logging
 from functools import wraps
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, ParamSpec, TypeVar, cast
-from flask import Blueprint, abort, jsonify, make_response, redirect, request
+from flask import Response, Blueprint, abort, jsonify, make_response, redirect, request
 from flask_jwt_extended import (
     jwt_required,  # type:ignore
     create_access_token,  # type:ignore
@@ -22,10 +22,11 @@ from schemas import (
 )
 from crypto import Crypto
 from data import Data
+from data_transfer import TransferError, export_data, import_data
 from sqlalchemy.sql import text
 from sqlalchemy import or_, func
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, DataError, OperationalError
+from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from google.oauth2 import id_token as google_id_token
@@ -488,33 +489,107 @@ def db_load():
         return {"msg": msg}, 200
 
 
+# DATA TRANSFER
+MAX_DATA_FILE_BYTES = 64 * 1024 * 1024
+
+
+def _transfer_actor_id() -> int:
+    identity = get_jwt_identity()
+    user_id = User.get_id_by_email(identity)
+    if user_id is None and ":" in identity:
+        provider, oauth_id = identity.split(":", 1)
+        user = User.get_by_oauth(provider, oauth_id)
+        user_id = user.id if user else None
+    if user_id is None:
+        abort(401, description="Signed-in account not found")
+    return user_id
+
+
+def _transfer_target(admin: bool) -> int | None:
+    actor_id = _transfer_actor_id()
+    if set(request.args) - {"user_id"} or len(request.args.getlist("user_id")) > 1:
+        raise TransferError("Select the account using a single user_id parameter")
+    selected = request.args.get("user_id")
+    if not admin:
+        if selected is not None:
+            raise TransferError("The personal transfer only supports the signed-in account")
+        return actor_id
+    if selected is None:
+        return None
+    user_id = request.args.get("user_id", type=int)
+    if user_id is None or not 0 < user_id < 2**31:
+        raise TransferError("Select a valid account")
+    return user_id
+
+
+def _export_snapshot(*, admin: bool) -> tuple[Response, int]:
+    """Export app data as one versioned JSON attachment."""
+    try:
+        with db.session.begin():
+            user_id = _transfer_target(admin)
+            payload = export_data(user_id)
+            if user_id is not None and not payload["user"]:
+                return jsonify({"msg": "Account not found"}), 404
+    except TransferError as error:
+        return jsonify({"msg": str(error)}), 400
+
+    suffix = "all-users" if user_id is None else f"user-{user_id}"
+    response = jsonify(payload)
+    response.headers["Content-Disposition"] = f'attachment; filename="trackeats-{suffix}.json"'
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200
+
+
+def _import_snapshot(*, admin: bool) -> tuple[Response, int]:
+    if not request.is_json:
+        return jsonify({"msg": "Upload a TrackEats JSON data file"}), 415
+    request.max_content_length = MAX_DATA_FILE_BYTES
+    try:
+        payload = request.get_json()
+        with db.session.begin():
+            user_id = _transfer_target(admin)
+            count = import_data(payload, user_id, own_only=not admin)
+    except RequestEntityTooLarge:
+        return jsonify({"msg": "The data file exceeds 64 MiB"}), 413
+    except (BadRequest, RecursionError):
+        return jsonify({"msg": "The data file is not valid JSON"}), 400
+    except TransferError as error:
+        return jsonify({"msg": str(error)}), 422
+    except (IntegrityError, DataError):
+        return jsonify({"msg": "The file contains conflicting or invalid data. No changes were saved."}), 409
+    except OperationalError:
+        logging.warning("Data import could not complete because the database operation failed")
+        return jsonify({"msg": "The database could not complete the import. Try again."}), 503
+
+    return jsonify({"msg": "Data imported", "users_restored": count}), 200
+
+
+@bp.route("/api/data/export", methods=["GET"])
+@jwt_required()
+@log_route
+def export_my_data():
+    return _export_snapshot(admin=False)
+
+
+@bp.route("/api/data/import", methods=["POST"])
+@write_required
+@log_route
+def import_my_data():
+    return _import_snapshot(admin=False)
+
+
 @bp.route("/api/db/export", methods=["GET"])
 @admin_required
 @log_route
 def db_export():
-    """
-    EXPORT (Admin only) - Export selected data to JSON files for long-term storage
-    and reloading purposes.
-    """
-    try:
-        with db.session.begin():
-            username = request.args.get("username")
-            if not username:
-                raise ValueError("Missing required parameter 'username'")
+    return _export_snapshot(admin=True)
 
-            user_id = User.get_id(username)
-            if not user_id:
-                raise ValueError(f"Could not retrieve user record for username '{username}'")
 
-            Data.export(user_id)
-    except Exception as e:
-        msg = "Data export failed: " + str(e)
-        logging.error(msg)
-        return {"msg": msg}, 500
-    else:
-        msg = "Data export complete"
-        logging.info(msg)
-        return {"msg": msg}, 200
+@bp.route("/api/db/import", methods=["POST"])
+@admin_required
+@log_route
+def db_import():
+    return _import_snapshot(admin=True)
 
 
 ##############################

@@ -1,0 +1,262 @@
+"""Data transfer through the HTTP API with signed tokens and real foreign keys."""
+
+from collections.abc import Iterator
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from flask import Flask
+from flask_jwt_extended import JWTManager, create_access_token
+from sqlalchemy import text
+
+import models
+import routes
+
+STAMP = datetime(2026, 1, 2, 13, 14, 15)
+MEMBER, OTHER, ADMIN, GUEST = 10, 20, 30, 40
+
+
+@pytest.fixture
+def transfer_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
+    app = Flask(__name__)
+    app.config.update(
+        TESTING=True,
+        SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
+        JWT_SECRET_KEY="trackeats-data-transfer-test-signing-key",
+    )
+    models.db.init_app(app)
+    JWTManager(app)
+    app.register_blueprint(routes.bp)
+    monkeypatch.setattr(
+        models.User, "get_id_by_email",
+        staticmethod(lambda identity: int(identity) if identity.isdecimal() else None),
+    )
+
+    with app.app_context():
+        db = models.db
+        db.session.execute(text("PRAGMA foreign_keys = ON"))
+        db.create_all()
+        for user_id, username in [(MEMBER, "member"), (OTHER, "other"), (ADMIN, "admin"), (GUEST, "guest")]:
+            db.session.execute(db.insert(models.User).values(
+                id=user_id, username=username, status=models.UserStatus.confirmed, created_at=STAMP,
+                password_hash="private-hash", confirmation_token="private-confirmation",
+                reset_token="private-reset", encrypted_email_addr=b"private-email",
+                seed_requested=False, seed_version=2, seeded_at=STAMP,
+                oauth_provider="apple" if user_id == MEMBER else None,
+                oauth_id="private-subject" if user_id == MEMBER else None,
+            ))
+        for user_id in (MEMBER, OTHER, GUEST):
+            db.session.execute(db.insert(models.Food).values(
+                id=user_id, user_id=user_id, name=f"Food {user_id}", vendor="Store",
+                group=models.FoodGroup.other, servings=2, unit_type="liquid",
+                density=None, price=8.50, price_date=date(2026, 1, 2), last_synced_at=STAMP,
+                source="USDA", fdc_id=999, fdc_data_type="Foundation",
+            ))
+        for offset, calories in enumerate(("14.25", "28.50", "82.00", "36.25", "900.00")):
+            db.session.execute(db.insert(models.Nutrition).values(
+                id=100 + offset, user_id=MEMBER, serving_size_description="Serving",
+                calories=Decimal(calories), calcium_mg=None,
+            ))
+        for offset in range(2):
+            db.session.execute(db.insert(models.FoodServing).values(
+                user_id=MEMBER, food_id=MEMBER, nutrition_id=100 + offset,
+                serving_value=offset + 1, serving_unit="cup", serving_unit_kind="liquid",
+                ordinal=offset, is_primary=(offset == 0),
+            ))
+        for recipe_id, nutrition_id, name, parent_id in (
+            (55, 102, "Base recipe", None), (54, None, "Variation", 55),
+        ):
+            db.session.execute(db.insert(models.Recipe).values(
+                user_id=MEMBER, id=recipe_id, name=name, total_yield="2 bowls",
+                nutrition_id=nutrition_id, parent_recipe_id=parent_id, servings=2,
+            ))
+        db.session.execute(db.insert(models.Ingredient).values(
+            user_id=MEMBER, recipe_id=55, food_ingredient_id=MEMBER,
+            ordinal=3, servings=2, summary="From the pantry",
+        ))
+        db.session.execute(db.insert(models.Ingredient).values(
+            user_id=MEMBER, recipe_id=54, recipe_ingredient_id=55, ordinal=7, servings=1,
+        ))
+        db.session.execute(db.insert(models.DailyLogItem).values(
+            user_id=MEMBER, date=date(2026, 1, 2), food_id=MEMBER,
+            nutrition_id=103, notes="Historical snapshot", ordinal=8, servings=4, price=1.25,
+        ))
+        db.session.execute(db.insert(models.Preferences).values(
+            user_id=MEMBER, context="foods.columns", preferences={"visible": ["name", "vendor"]},
+        ))
+        db.session.commit()
+        yield app
+
+
+def _headers(user_id: int | str = MEMBER, role: str = "user") -> dict[str, str]:
+    jwt = create_access_token(identity=str(user_id), additional_claims={"roles": [role]})
+    return {"Authorization": f"Bearer {jwt}"}
+
+
+def _export(app: Flask, path: str = "/api/data/export", **kwargs: Any) -> dict[str, Any]:
+    response = app.test_client().get(path, headers=_headers(**kwargs))
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Content-Disposition"].endswith('.json"')
+    return response.get_json()
+
+
+def test_personal_round_trip_preserves_all_tables_and_links(transfer_app: Flask) -> None:
+    client = transfer_app.test_client()
+    backup = _export(transfer_app)
+    assert set(backup) == {"format", "version", *models.db.metadata.tables}
+    assert {entry["id"] for entry in backup["user"]} == {MEMBER}
+    assert all(
+        row["user_id"] == MEMBER
+        for table in set(models.db.metadata.tables) - {"user"}
+        for row in backup[table]
+    )
+    assert "private-" not in str(backup)
+    assert len(backup["nutrition"]) == 5  # includes an unreferenced record
+
+    other_before = _export(transfer_app, user_id=OTHER)
+    db = models.db
+    db.session.execute(db.update(models.DailyLogItem).values(notes="Changed after export"))
+    db.session.execute(db.update(models.User).where(models.User.id == MEMBER).values(
+        seed_version=3, password_hash="new-login-hash", status=models.UserStatus.banned,
+    ))
+    db.session.commit()
+
+    for _ in range(2):  # Reimporting is a replacement, not a duplicate insert.
+        response = client.post("/api/data/import", headers=_headers(), json=backup)
+        assert response.status_code == 200, response.get_json()
+        assert response.get_json()["users_restored"] == 1
+    restored = _export(transfer_app)
+    food, = restored["food"]
+    assert food["id"] != backup["food"][0]["id"]
+    assert food == {**backup["food"][0], "id": food["id"]}
+    assert restored["user"] == backup["user"]
+    prefs, = restored["preferences"]
+    assert prefs["preferences"] == {"visible": ["name", "vendor"]}
+    nutrition = {row["id"]: row["calories"] for row in restored["nutrition"]}
+    assert sorted(nutrition.values()) == ["14.25", "28.50", "36.25", "82.00", "900.00"]
+    primary, alternate = restored["food_serving"]
+    assert primary["is_primary"] and not alternate["is_primary"]
+    assert [row["food_id"] for row in (primary, alternate)] == [food["id"], food["id"]]
+    assert [nutrition[row["nutrition_id"]] for row in (primary, alternate)] == ["14.25", "28.50"]
+    variation, base = restored["recipe"]
+    assert variation["parent_recipe_id"] == base["id"]
+    assert nutrition[base["nutrition_id"]] == "82.00"
+    food_ingredient, recipe_ingredient = restored["ingredient"]
+    assert (food_ingredient["recipe_id"], food_ingredient["food_ingredient_id"]) == (base["id"], food["id"])
+    assert food_ingredient["summary"] == "From the pantry"
+    assert (recipe_ingredient["recipe_id"], recipe_ingredient["recipe_ingredient_id"]) == (variation["id"], base["id"])
+    item, = restored["daily_log_item"]
+    assert (item["notes"], item["ordinal"], item["price"]) == ("Historical snapshot", 8, 1.25)
+    assert item["food_id"] == food["id"]
+    assert nutrition[item["nutrition_id"]] == "36.25"
+    assert _export(transfer_app, user_id=OTHER) == other_before
+    account = db.session.get(models.User, MEMBER)
+    assert account is not None
+    assert account.password_hash == "new-login-hash"
+    assert account.status == models.UserStatus.banned
+    assert account.oauth_id == "private-subject"
+
+
+def test_admin_can_export_and_restore_one_or_all_accounts(transfer_app: Flask) -> None:
+    client = transfer_app.test_client()
+    admin = {"user_id": ADMIN, "role": "admin"}
+    headers = _headers(**admin)
+    single = _export(transfer_app, f"/api/db/export?user_id={OTHER}", **admin)
+    assert single == _export(transfer_app, user_id=OTHER)
+    backup = _export(transfer_app, "/api/db/export", **admin)
+    assert {user["id"] for user in backup["user"]} == {MEMBER, OTHER, ADMIN, GUEST}
+
+    db = models.db
+    db.session.execute(db.update(models.Food).values(name="changed"))
+    db.session.commit()
+    # It is also possible to restore only one account from an all-account export.
+    response = client.post(f"/api/db/import?user_id={OTHER}", headers=headers, json=backup)
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["users_restored"] == 1
+    assert _export(transfer_app, user_id=OTHER)["food"][0]["name"] == f"Food {OTHER}"
+    assert _export(transfer_app)["food"][0]["name"] == "changed"
+
+    response = client.post("/api/db/import", headers=headers, json=backup)
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["users_restored"] == 4
+    assert _export(transfer_app, "/api/db/export", **admin)["food"][0]["name"] == f"Food {MEMBER}"
+
+
+def test_personal_transfers_reject_other_accounts_and_admin_routes(transfer_app: Flask) -> None:
+    client = transfer_app.test_client()
+    headers = _headers()
+    other = _export(transfer_app, user_id=OTHER)
+    all_users = _export(transfer_app, "/api/db/export", user_id=ADMIN, role="admin")
+    assert client.get(f"/api/data/export?user_id={OTHER}", headers=headers).status_code == 400
+    assert client.get("/api/db/export", headers=headers).status_code == 403
+    assert client.post("/api/db/import", headers=headers, json=other).status_code == 403
+    assert client.post("/api/data/import", headers=headers, json=other).status_code == 422
+    assert client.post("/api/data/import", headers=headers, json=all_users).status_code == 422
+    assert client.post("/api/data/import", headers=_headers(GUEST, "readonly"), json=other).status_code == 403
+    assert client.get("/api/data/export").status_code == 401
+    assert client.post("/api/data/import", json=other).status_code == 401
+    assert _export(transfer_app, user_id=OTHER) == other
+
+
+def test_oauth_only_identity_resolves_the_signed_in_account(transfer_app: Flask) -> None:
+    oauth_export = _export(transfer_app, user_id="apple:private-subject")
+    assert oauth_export == _export(transfer_app)
+
+
+@pytest.mark.parametrize("problem,status", [
+    ("version", 422),
+    ("missing section", 422),
+    ("cross-account row", 422),
+    ("foreign reference", 422),
+    ("account mismatch", 422),
+    ("account security field", 422),
+    ("duplicate preferences", 409),
+    ("external dependency", 422),
+])
+def test_failed_import_leaves_every_row_intact(transfer_app: Flask, problem: str, status: int) -> None:
+    client = transfer_app.test_client()
+    admin = {"user_id": ADMIN, "role": "admin"}
+    admin_url = "/api/db/export"
+    backup = _export(transfer_app)
+    if problem == "external dependency":
+        models.db.session.execute(models.db.insert(models.DailyLogItem).values(
+            user_id=OTHER, date=date(2026, 1, 2), food_id=MEMBER, servings=1, ordinal=0,
+        ))
+        models.db.session.commit()
+
+    before = _export(transfer_app, admin_url, **admin)
+    # A visibly different payload catches accidental partial commits.
+    backup["food"][0]["name"] = "Replacement"
+    match problem:
+        case "version":
+            backup["version"] += 1
+        case "missing section":
+            del backup["food_serving"]
+        case "cross-account row":
+            backup["food"][0]["user_id"] = OTHER
+        case "foreign reference":
+            backup["daily_log_item"][0]["food_id"] = OTHER
+        case "account mismatch":
+            backup["user"][0]["created_at"] = "2026-04-05T00:00:00"
+        case "account security field":
+            backup["user"][0]["password_hash"] = "overwrite"
+        case "duplicate preferences":
+            prefs = backup["preferences"][0]
+            backup["preferences"].append({**prefs, "id": prefs["id"] + 1})
+    response = client.post("/api/data/import", headers=_headers(), json=backup)
+    assert response.status_code == status, response.get_json()
+    assert _export(transfer_app, admin_url, **admin) == before
+
+
+def test_invalid_request_and_unknown_admin_scope(transfer_app: Flask) -> None:
+    client = transfer_app.test_client()
+    headers = _headers(ADMIN, "admin")
+    assert client.get("/api/db/export?user_id=999", headers=headers).status_code == 404
+    assert client.get("/api/db/export?username=member", headers=headers).status_code == 400
+    assert client.post("/api/db/import", headers=headers, data="test").status_code == 415
+    assert client.post("/api/db/import", headers=headers, data="{", content_type="application/json").status_code == 400
+    assert client.post(
+        "/api/db/import?user_id=999", headers=headers, json=_export(transfer_app),
+    ).status_code == 422

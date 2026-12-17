@@ -55,6 +55,32 @@ We use a real WSGI app server instead.  The Flak dev server is only a
 convenience for when you are developing the app locally.<br> 
 
 
+## User data backups
+
+The web app's **Options** menu transfers the signed-in user's data. The
+**Admin** page can export one account or all accounts, and restore one account
+or all accounts represented in a file. Imports replace the selected accounts'
+app data in one transaction and must match existing accounts on this server.
+They don't create accounts or change credentials, sign-in links, or account status.
+
+The version 1 file has `format: "trackeats-data"`, `version: 1`, and separate
+arrays for `user`, `preferences`, `nutrition`, `food`, `food_serving`,
+`recipe`, `ingredient`, and `daily_log_item`. The user section identifies
+accounts and stores starter-data setup state. Stored nutrition and price
+snapshots are restored as saved, not recalculated. Row IDs are remapped on import.
+
+API calls use the app's bearer token:
+
+| Scope | Download JSON | Upload JSON |
+| --- | --- | --- |
+| Signed-in account | `GET /api/data/export` | `POST /api/data/import` |
+| Admin | `GET /api/db/export` | `POST /api/db/import` |
+
+Admin endpoints accept an optional `?user_id=<id>`. Imports take the file as
+the request body with `Content-Type: application/json` (up to 64 MiB) and
+return `users_restored` on success. The legacy development fixture loader is
+separate and is not a user backup format.
+
 # Docker Interactions
 
 To store or retrieve any container images from Docker Hub, you need to be logged 

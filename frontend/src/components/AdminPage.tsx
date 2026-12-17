@@ -30,6 +30,7 @@ import MenuItem from '@mui/material/MenuItem';
 import MuiPagination from '@mui/material/Pagination';
 import { MdDeleteForever, MdRefresh } from 'react-icons/md';
 import DataPageLayout from './DataPageLayout';
+import DataTransferDialog, { type TransferMode } from './DataTransferDialog';
 import USDAFoodsTable from './USDAFoodsTable';
 import { NutritionLabel } from './NutritionLabel';
 import { INutrition, INutritionAlternative } from '@/contexts/DataProvider';
@@ -162,6 +163,7 @@ function AdminPage() {
     const [targetUser, setTargetUser] = useState<UserRecord | null>(null);
     const [deleting, setDeleting]     = useState(false);
     const [flashMsg, setFlashMsg]     = useState<string | null>(null);
+    const [transferMode, setTransferMode] = useState<TransferMode | null>(null);
     const [fdcQuery, setFdcQuery] = useState('');
     const [fdcPageSize, setFdcPageSize] = useState(25);
     const [fdcDataType, setFdcDataType] = useState<FdcDataTypeFilter>('both');
@@ -439,6 +441,18 @@ function AdminPage() {
                 <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 2 }}>
                     {error}
                 </Alert>
+            )}
+
+            <Stack direction="row" gap={1} sx={{ flexWrap: 'wrap', mb: 2 }}>
+                <Button variant="outlined" onClick={() => setTransferMode('export')} disabled={loading}>
+                    Export user data
+                </Button>
+                <Button variant="outlined" onClick={() => setTransferMode('import')} disabled={loading}>
+                    Import user data
+                </Button>
+            </Stack>
+            {transferMode && (
+                <DataTransferDialog mode={transferMode} users={sorted} onClose={() => setTransferMode(null)} />
             )}
 
             {loading ? (
@@ -761,7 +775,7 @@ function AdminPage() {
     return (
         <DataPageLayout
             title="Admin"
-            subtitle="Manage user accounts and USDA imports"
+            subtitle="Manage user accounts, data backups, and USDA imports"
             controlBarLeft={controlBarLeft}
             controlBarRight={controlBarRight}
             main={mainContent}

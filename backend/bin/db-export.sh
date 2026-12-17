@@ -5,7 +5,7 @@
 #   source ./bin/test-login.sh
 
 
-# Usage: ./db-export.sh
+# Usage: ./bin/db-export.sh output.json [user_id]
 # Reads BACKEND_BASE_URL from .env
 set -a
 [ -f .env ] && . .env
@@ -17,7 +17,18 @@ if [ -z "$BACKEND_BASE_URL" ]; then
 	exit 1
 fi
 
-curl -s \
-  -X GET \
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+	echo "Usage: $0 output.json [user_id]" >&2
+	exit 1
+fi
+
+query=()
+if [ "$#" -eq 2 ]; then
+	query=(--data-urlencode "user_id=$2")
+fi
+
+curl --fail --silent --show-error --get \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
+  "${query[@]}" \
+  --output "$1" \
   "$BACKEND_BASE_URL/api/db/export"
