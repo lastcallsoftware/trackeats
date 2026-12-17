@@ -90,6 +90,7 @@ async function saveData(endpoint: string, userId: string, filename: string) {
 
 export default function DataTransferDialog({ mode, onClose, users }: Props) {
     const [userId, setUserId] = useState('');
+    const [additive, setAdditive] = useState(false);
     const [file, setFile] = useState<File | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -98,6 +99,7 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
     const importing = mode === 'import';
     const admin = users !== undefined;
     const confirming = importing && file !== null && !success;
+    const replacing = confirming && !additive;
     const importScope = admin
         ? (userId ? `${users.find(user => String(user.id) === userId)?.username || 'Account'} (#${userId})` : 'every account in this file')
         : 'your account';
@@ -125,7 +127,10 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
         try {
             if (importing && file) {
                 const response = await axios.post<{ users_restored: number }>(endpoint, file, {
-                    params: userId ? { user_id: userId } : undefined,
+                    params: {
+                        user_id: userId || undefined,
+                        mode: additive ? 'add' : 'replace',
+                    },
                     headers: { 'Content-Type': 'application/json' },
                     timeout: 120_000,
                 });
@@ -148,9 +153,10 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
     return (
         <Dialog open onClose={close} fullWidth maxWidth="xs" aria-labelledby="data-transfer-title"
             aria-describedby={confirming ? 'data-transfer-warning' : undefined}
-            slotProps={{ paper: { role: confirming ? 'alertdialog' : 'dialog' } }}>
+            slotProps={{ paper: { role: replacing ? 'alertdialog' : 'dialog' } }}>
             <DialogTitle id="data-transfer-title">
-                {confirming ? 'Permanently replace existing data?' : `${importing ? 'Import' : 'Export'} ${admin ? 'user data' : 'my data'}`}
+                {replacing ? 'Permanently replace existing data?' :
+                    confirming ? 'Add to existing data?' : `${importing ? 'Import' : 'Export'} ${admin ? 'user data' : 'my data'}`}
             </DialogTitle>
             <DialogContent>
                 <Stack spacing={2} sx={{ pt: 1 }}>
@@ -158,11 +164,21 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                         <>
                             {confirming && (
                                 <>
-                                    <Alert severity="error" variant="outlined" role="presentation">
+                                    <Alert severity={replacing ? 'error' : 'info'} variant="outlined" role="presentation">
                                         <Typography id="data-transfer-warning" variant="body2">
-                                            <strong>This cannot be undone.</strong> Importing will delete all existing app
-                                            data for <strong>{importScope}</strong> and replace it with the contents of this
-                                            file. Any changes made since the backup will be lost.
+                                            {replacing ? (
+                                                <>
+                                                    <strong>This cannot be undone.</strong> Importing will delete all existing app
+                                                    data for <strong>{importScope}</strong> and replace it with the contents of this
+                                                    file. Any changes made since the backup will be lost.
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Existing data for <strong>{importScope}</strong> will stay in place.
+                                                    Matched USDA foods and existing preferences will be kept as-is.
+                                                    Other records may be duplicated if you import them again.
+                                                </>
+                                            )}
                                         </Typography>
                                     </Alert>
                                     <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
@@ -194,6 +210,14 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                                                 : 'Restore all accounts in the file. The accounts must match existing accounts on this server.'}
                                         {' '}Sign-in settings and account access will not change.
                                     </DialogContentText>
+                                    <TextField select label="Import mode" value={additive ? 'add' : 'replace'}
+                                        onChange={(event) => {
+                                            setAdditive(event.target.value === 'add');
+                                            setError('');
+                                        }}>
+                                        <MenuItem value="replace">Replace existing data</MenuItem>
+                                        <MenuItem value="add">Add to existing data</MenuItem>
+                                    </TextField>
                                     <Button variant="outlined" disabled={busy} onClick={() => fileInput.current?.click()}>
                                         Choose JSON file
                                     </Button>
@@ -228,9 +252,9 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                     </Button>
                 )}
                 {!success && (!importing || confirming) && (
-                    <Button variant="contained" color={importing ? 'error' : 'primary'} onClick={transfer}
+                    <Button variant="contained" color={replacing ? 'error' : 'primary'} onClick={transfer}
                         loading={busy}>
-                        {importing ? 'Delete data and import' : 'Save JSON'}
+                        {replacing ? 'Delete data and import' : importing ? 'Add data' : 'Save JSON'}
                     </Button>
                 )}
             </DialogActions>

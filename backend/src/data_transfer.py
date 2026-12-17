@@ -6,7 +6,7 @@ from enum import Enum
 from math import isfinite
 from typing import Any, cast
 
-from sqlalchemy import Column, Table, or_, types
+from sqlalchemy import Column, Table, func, or_, types
 from sqlalchemy.sql import Select
 
 from models import DailyLogItem, Food, FoodServing, Ingredient, Nutrition, Preferences, Recipe, User, db
@@ -119,8 +119,84 @@ def _references(table: Table) -> dict[str, str]:
     }
 
 
-def import_data(payload: Any, user_id: int | None, *, own_only: bool) -> int:
-    """Replace selected app data in the caller's transaction. Accounts must already exist."""
+def _prepare_additive_import(
+    rows: dict[str, dict[int, dict[str, Any]]],
+    destinations: dict[int, int],
+) -> dict[int, int]:
+    """Keep existing unique records and return the food IDs that should be reused."""
+    preferences = rows[Preferences.__tablename__]
+    for row_id, row in list(preferences.items()):
+        existing = db.session.scalar(db.select(Preferences.id).where(
+            Preferences.user_id == destinations[row["user_id"]],
+            Preferences.context == row["context"],
+        ))
+        if existing is not None:
+            del preferences[row_id]
+
+    # Use database comparisons so lookups follow the same collation as the unique key.
+    reused_foods: dict[int, int] = {}
+    for food_id, row in rows[Food.__tablename__].items():
+        if row["source"] is None or row["fdc_id"] is None:
+            continue
+        existing = db.session.scalar(db.select(Food.id).where(
+            Food.user_id == destinations[row["user_id"]],
+            Food.source == row["source"],
+            Food.fdc_id == row["fdc_id"],
+        ))
+        if existing is not None:
+            reused_foods[food_id] = existing
+
+    # A reused food keeps its existing servings and primary serving. Avoid
+    # importing unused nutrition from the skipped servings, but keep snapshots
+    # still referenced by the imported recipes or logs.
+    servings = rows[FoodServing.__tablename__]
+    skipped_nutrition = set()
+    for row_id, row in list(servings.items()):
+        if row["food_id"] in reused_foods:
+            skipped_nutrition.add(row["nutrition_id"])
+            del servings[row_id]
+    for table_name in (FoodServing.__tablename__, Recipe.__tablename__, DailyLogItem.__tablename__):
+        skipped_nutrition.difference_update(row["nutrition_id"] for row in rows[table_name].values())
+    for nutrition_id in skipped_nutrition:
+        del rows[Nutrition.__tablename__][nutrition_id]
+
+    # Append each day's imported entries in their original order without changing
+    # the ordinals already used by the destination's entries.
+    logs = rows[DailyLogItem.__tablename__]
+    if logs:
+        last_ordinals = db.session.execute(
+            db.select(DailyLogItem.user_id, DailyLogItem.date, func.max(DailyLogItem.ordinal))
+            .where(DailyLogItem.user_id.in_(list(destinations.values())))
+            .group_by(DailyLogItem.user_id, DailyLogItem.date)
+        )
+        last_by_day = {(owner, day): ordinal for owner, day, ordinal in last_ordinals}
+        for row in sorted(logs.values(), key=lambda entry: (entry["ordinal"], entry["id"])):
+            day = (destinations[row["user_id"]], row["date"])
+            ordinal = last_by_day.get(day, -1) + 1
+            row["ordinal"] = last_by_day[day] = ordinal
+    return reused_foods
+
+
+def _delete_destination_data(targets: list[int], recipe: Table) -> None:
+    # Refuse replacement if legacy data outside the scope depends on a row
+    # being deleted. In particular, some installed schemas cascade food servings.
+    for table in TABLES:
+        for key, referenced_table in _references(table).items():
+            parent = db.metadata.tables[referenced_table].alias()
+            dependent = db.select(table.c.id).join(parent, table.c[key] == parent.c.id).where(
+                parent.c.user_id.in_(targets),
+                or_(table.c.user_id.not_in(targets), table.c.user_id.is_(None)),
+            ).limit(1)
+            if db.session.scalar(dependent) is not None:
+                raise TransferError("Data outside the selected accounts depends on rows in this import")
+
+    db.session.execute(recipe.update().where(recipe.c.user_id.in_(targets)).values(parent_recipe_id=None))
+    for table in reversed(TABLES):
+        db.session.execute(table.delete().where(table.c.user_id.in_(targets)))
+
+
+def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: bool = False) -> int:
+    """Import app data into existing accounts in the caller's transaction."""
     if (
         not isinstance(payload, dict)
         or payload.get("format") != FORMAT_NAME
@@ -178,29 +254,20 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool) -> int:
                     if target is None or target["user_id"] != row["user_id"]:
                         raise TransferError(f"Missing or out-of-account reference in {table.name}.{key}")
 
-    # Refuse replacement if legacy data outside the scope depends on a row
-    # being deleted. In particular, some installed schemas cascade food servings.
-    for table in TABLES:
-        for key, referenced_table in _references(table).items():
-            parent = db.metadata.tables[referenced_table].alias()
-            dependent = db.select(table.c.id).join(parent, table.c[key] == parent.c.id).where(
-                parent.c.user_id.in_(targets),
-                or_(table.c.user_id.not_in(targets), table.c.user_id.is_(None)),
-            ).limit(1)
-            if db.session.scalar(dependent) is not None:
-                raise TransferError("Data outside the selected accounts depends on rows in this import")
-
     recipe = cast(Table, Recipe.__table__)
-    db.session.execute(recipe.update().where(recipe.c.user_id.in_(targets)).values(parent_recipe_id=None))
-    for table in reversed(TABLES):
-        db.session.execute(table.delete().where(table.c.user_id.in_(targets)))
-
     new_ids: dict[str, dict[int, int]] = {name: {} for name in REFERENCED_TABLES}
+    if additive:
+        new_ids[Food.__tablename__] = _prepare_additive_import(rows_by_table, destinations)
+    else:
+        _delete_destination_data(targets, recipe)
+
     parents: list[tuple[int, int]] = []
     for table in TABLES:
         references = _references(table)
         values: list[dict[str, Any]] = []
         for old_id, row in rows_by_table[table.name].items():
+            if old_id in new_ids.get(table.name, {}):
+                continue
             record = {key: value for key, value in row.items() if key != "id"}
             record["user_id"] = destinations[row["user_id"]]
             # Variations can be listed before their parents, so link them after all recipes exist.
@@ -223,9 +290,10 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool) -> int:
             parent_recipe_id=new_ids[recipe.name][parent_id]
         ))
 
-    for user in users:
-        source = sources_by_target[user.id]
-        user.seed_requested = source["seed_requested"]
-        user.seed_version = source["seed_version"]
-        user.seeded_at = source["seeded_at"]
+    if not additive:
+        for user in users:
+            source = sources_by_target[user.id]
+            user.seed_requested = source["seed_requested"]
+            user.seed_version = source["seed_version"]
+            user.seeded_at = source["seeded_at"]
     return len(users)

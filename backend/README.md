@@ -64,9 +64,16 @@ import a single-account backup into any selected destination.
 
 Restoring without an explicit destination, or restoring one account from a
 multi-account backup, still matches accounts by ID, username, and creation date
-to avoid replacing the wrong accounts. Imports replace destination app data in
-one transaction. They don't create accounts or change credentials, sign-in links,
-or account status.
+to avoid writing to the wrong accounts. Imports run in one transaction and
+don't create accounts or change credentials, sign-in links, or account status.
+
+Choose **Replace existing data** to restore a snapshot, or **Add to existing
+data** to keep what's already there. Additive imports keep existing preferences
+for matching contexts and reuse foods with the same source and FDC ID, including
+their existing servings. Imported recipes and log entries link to those foods,
+but historical nutrition and prices are preserved. New log entries appear after
+existing entries for the same day. Other records are added as new copies, so
+importing the same file repeatedly can create duplicates.
 
 The version 1 file has `format: "trackeats-data"`, `version: 1`, and separate
 arrays for `user`, `preferences`, `nutrition`, `food`, `food_serving`,
@@ -81,7 +88,8 @@ API calls use the app's bearer token:
 | Signed-in account | `GET /api/data/export` | `POST /api/data/import` |
 | Admin | `GET /api/db/export` | `POST /api/db/import` |
 
-Admin endpoints accept an optional `?user_id=<id>`. Imports take the file as
+Admin endpoints accept an optional `?user_id=<id>`. Both import endpoints
+accept `mode=add` or `mode=replace` (the default). Imports take the file as
 the request body with `Content-Type: application/json` (up to 64 MiB) and
 return `users_restored` on success. The legacy development fixture loader is
 separate and is not a user backup format.

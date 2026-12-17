@@ -242,6 +242,77 @@ def test_oauth_only_identity_resolves_the_signed_in_account(transfer_app: Flask)
     assert oauth_export == _export(transfer_app)
 
 
+@pytest.mark.parametrize("reuse_food", [False, True])
+def test_additive_import_preserves_existing_data_and_remaps_links(
+    transfer_app: Flask, reuse_food: bool,
+) -> None:
+    before = _export(transfer_app)
+    backup = _export(transfer_app)
+    backup["user"][0]["seed_version"] = 99
+    backup["food"][0]["name"] = "Imported food"
+    if not reuse_food:
+        backup["food"][0]["fdc_id"] += 1
+    pref = backup["preferences"][0]
+    pref["preferences"] = {"visible": ["price"]}
+    backup["preferences"].append({**pref, "id": pref["id"] + 1, "context": "recipes.columns"})
+    log = backup["daily_log_item"][0]
+    log.update(ordinal=20, notes="Imported second")
+    backup["daily_log_item"].append({**log, "id": log["id"] + 1, "ordinal": 2, "notes": "Imported first"})
+
+    response = transfer_app.test_client().post("/api/data/import?mode=add", headers=_headers(), json=backup)
+    assert response.status_code == 200, response.get_json()
+    after = _export(transfer_app)
+    assert after["user"] == before["user"]
+    for table in set(models.db.metadata.tables) - {"user"}:
+        after_by_id = {entry["id"]: entry for entry in after[table]}
+        assert all(after_by_id[entry["id"]] == entry for entry in before[table])
+
+    assert len(after["preferences"]) == 2
+    assert len(after["food"]) == (1 if reuse_food else 2)
+    assert len(after["food_serving"]) == (2 if reuse_food else 4)
+    assert len(after["nutrition"]) == (8 if reuse_food else 10)
+    food_id = after["food"][-1]["id"]
+    variation, base = after["recipe"][-2:]
+    assert variation["parent_recipe_id"] == base["id"]
+    food_ingredient, recipe_ingredient = after["ingredient"][-2:]
+    assert food_ingredient["recipe_id"] == base["id"]
+    assert food_ingredient["food_ingredient_id"] == food_id
+    assert recipe_ingredient["recipe_id"] == variation["id"]
+    assert recipe_ingredient["recipe_ingredient_id"] == base["id"]
+    new_logs = sorted(after["daily_log_item"][-2:], key=lambda entry: entry["ordinal"])
+    assert [(entry["notes"], entry["ordinal"]) for entry in new_logs] == [
+        ("Imported first", 9), ("Imported second", 10),
+    ]
+    assert all(entry["food_id"] == food_id and entry["price"] == 1.25 for entry in new_logs)
+    snapshots = {entry["id"]: entry["calories"] for entry in after["nutrition"]}
+    assert all(snapshots[entry["nutrition_id"]] == "36.25" for entry in new_logs)
+
+
+def test_additive_conflict_rolls_back_the_entire_import(transfer_app: Flask) -> None:
+    before = _export(transfer_app)
+    backup = _export(transfer_app)
+    food = backup["food"][0]
+    food["fdc_id"] += 1
+    backup["food"].append({**food, "id": food["id"] + 1})
+
+    response = transfer_app.test_client().post("/api/data/import?mode=add", headers=_headers(), json=backup)
+    assert response.status_code == 409
+    assert _export(transfer_app) == before
+
+
+def test_admin_can_add_data_to_a_selected_destination(transfer_app: Flask) -> None:
+    backup = _export(transfer_app)
+    before = _export(transfer_app, user_id=OTHER)
+    response = transfer_app.test_client().post(
+        f"/api/db/import?user_id={OTHER}&mode=add", headers=_headers(ADMIN, "admin"), json=backup,
+    )
+    assert response.status_code == 200, response.get_json()
+    after = _export(transfer_app, user_id=OTHER)
+    assert after["food"] == before["food"]
+    assert after["daily_log_item"][0]["food_id"] == before["food"][0]["id"]
+    assert _export(transfer_app) == backup
+
+
 @pytest.mark.parametrize("problem,status", [
     ("version", 422),
     ("missing section", 422),
@@ -301,6 +372,9 @@ def test_invalid_request_and_unknown_admin_scope(transfer_app: Flask) -> None:
     assert client.get("/api/db/export?username=member", headers=headers).status_code == 400
     assert client.post("/api/db/import", headers=headers, data="test").status_code == 415
     assert client.post("/api/db/import", headers=headers, data="{", content_type="application/json").status_code == 400
+    backup = _export(transfer_app)
+    assert client.post("/api/data/import?mode=merge", headers=_headers(), json=backup).status_code == 422
+    assert client.post("/api/data/import?mode=add&mode=replace", headers=_headers(), json=backup).status_code == 422
     assert client.post(
-        "/api/db/import?user_id=999", headers=headers, json=_export(transfer_app),
+        "/api/db/import?user_id=999", headers=headers, json=backup,
     ).status_code == 422

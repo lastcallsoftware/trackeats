@@ -505,10 +505,11 @@ def _transfer_actor_id() -> int:
     return user_id
 
 
-def _transfer_target(admin: bool) -> int | None:
+def _transfer_target(admin: bool, *, importing: bool = False) -> int | None:
     actor_id = _transfer_actor_id()
-    if set(request.args) - {"user_id"} or len(request.args.getlist("user_id")) > 1:
-        raise TransferError("Select the account using a single user_id parameter")
+    allowed = {"user_id", "mode"} if importing else {"user_id"}
+    if set(request.args) - allowed or any(len(values) != 1 for _, values in request.args.lists()):
+        raise TransferError("Invalid or repeated data transfer parameter")
     selected = request.args.get("user_id")
     if not admin:
         if selected is not None:
@@ -545,10 +546,13 @@ def _import_snapshot(*, admin: bool) -> tuple[Response, int]:
         return jsonify({"msg": "Upload a TrackEats JSON data file"}), 415
     request.max_content_length = MAX_DATA_FILE_BYTES
     try:
+        mode = request.args.get("mode", "replace")
+        if mode not in {"add", "replace"}:
+            raise TransferError("Import mode must be add or replace")
         payload = request.get_json()
         with db.session.begin():
-            user_id = _transfer_target(admin)
-            count = import_data(payload, user_id, own_only=not admin)
+            user_id = _transfer_target(admin, importing=True)
+            count = import_data(payload, user_id, own_only=not admin, additive=mode == "add")
     except RequestEntityTooLarge:
         return jsonify({"msg": "The data file exceeds 64 MiB"}), 413
     except (BadRequest, RecursionError):
