@@ -129,20 +129,34 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool) -> int:
     ):
         raise TransferError("Not a supported TrackEats data file")
     source_users = _section(payload, USER_TABLE, USER_FIELDS)
-    if own_only and (len(source_users) != 1 or user_id not in source_users):
-        raise TransferError("Choose a data file exported for your account only")
-    if user_id is not None and user_id not in source_users:
-        raise TransferError("This file does not contain data for the selected account")
-    targets = [user_id] if user_id is not None else sorted(source_users)
-    if not targets:
+    if not source_users:
         raise TransferError("This file contains no accounts")
+    if own_only and (user_id is None or len(source_users) != 1):
+        raise TransferError("Choose a data file containing one account")
+
+    # A single-account file can be restored to an explicit destination. For
+    # bulk backups, require the original account identities to avoid guessing
+    # which source data should replace each destination's data.
+    remap_owner = user_id is not None and len(source_users) == 1
+    if user_id is None:
+        destinations = {source_id: source_id for source_id in source_users}
+    elif remap_owner:
+        destinations = {next(iter(source_users)): user_id}
+    elif user_id in source_users:
+        destinations = {user_id: user_id}
+    else:
+        raise TransferError("Export the source account separately to import it into a different account")
+    sources_by_target = {target: source_users[source] for source, target in destinations.items()}
+    targets = sorted(sources_by_target)
 
     users = list(db.session.scalars(
         db.select(User).where(User.id.in_(targets)).order_by(User.id).with_for_update()
     ))
-    if len(users) != len(targets) or any(
+    if len(users) != len(targets):
+        raise TransferError("A destination account does not exist on this server")
+    if not remap_owner and any(
         (user.username, user.created_at) != (
-            source_users[user.id]["username"], source_users[user.id]["created_at"]
+            sources_by_target[user.id]["username"], sources_by_target[user.id]["created_at"]
         )
         for user in users
     ):
@@ -150,13 +164,12 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool) -> int:
 
     # Uploaded IDs identify records only within the file. No foreign key may
     # point into another account or fall back to a live row with the same ID.
-    target_ids = set(targets)
     rows_by_table: dict[str, dict[int, dict[str, Any]]] = {}
     for table in TABLES:
         rows = _section(payload, table, tuple(table.c.keys()))
         if any(row["user_id"] not in source_users for row in rows.values()):
             raise TransferError(f"Unknown account in the {table.name} section")
-        rows_by_table[table.name] = {key: row for key, row in rows.items() if row["user_id"] in target_ids}
+        rows_by_table[table.name] = {key: row for key, row in rows.items() if row["user_id"] in destinations}
     for table in TABLES:
         for key, referenced_table in _references(table).items():
             for row in rows_by_table[table.name].values():
@@ -189,6 +202,7 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool) -> int:
         values: list[dict[str, Any]] = []
         for old_id, row in rows_by_table[table.name].items():
             record = {key: value for key, value in row.items() if key != "id"}
+            record["user_id"] = destinations[row["user_id"]]
             # Variations can be listed before their parents, so link them after all recipes exist.
             parent_id = record.pop("parent_recipe_id", None)
             for key, target_table in references.items():
@@ -210,7 +224,7 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool) -> int:
         ))
 
     for user in users:
-        source = source_users[user.id]
+        source = sources_by_target[user.id]
         user.seed_requested = source["seed_requested"]
         user.seed_version = source["seed_version"]
         user.seeded_at = source["seeded_at"]

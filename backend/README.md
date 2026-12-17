@@ -57,11 +57,16 @@ convenience for when you are developing the app locally.<br>
 
 ## User data backups
 
-The web app's **Options** menu transfers the signed-in user's data. The
-**Admin** page can export one account or all accounts, and restore one account
-or all accounts represented in a file. Imports replace the selected accounts'
-app data in one transaction and must match existing accounts on this server.
-They don't create accounts or change credentials, sign-in links, or account status.
+The web app's **Options** menu exports the signed-in user's data and can import
+any single-account backup into that user's account, including backups from
+another server. The **Admin** page can export one account or all accounts and
+import a single-account backup into any selected destination.
+
+Restoring without an explicit destination, or restoring one account from a
+multi-account backup, still matches accounts by ID, username, and creation date
+to avoid replacing the wrong accounts. Imports replace destination app data in
+one transaction. They don't create accounts or change credentials, sign-in links,
+or account status.
 
 The version 1 file has `format: "trackeats-data"`, `version: 1`, and separate
 arrays for `user`, `preferences`, `nutrition`, `food`, `food_serving`,

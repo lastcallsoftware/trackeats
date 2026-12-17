@@ -184,7 +184,44 @@ def test_admin_can_export_and_restore_one_or_all_accounts(transfer_app: Flask) -
     assert _export(transfer_app, "/api/db/export", **admin)["food"][0]["name"] == f"Food {MEMBER}"
 
 
-def test_personal_transfers_reject_other_accounts_and_admin_routes(transfer_app: Flask) -> None:
+@pytest.mark.parametrize("admin", [False, True])
+def test_single_account_backup_can_be_imported_into_a_different_account(
+    transfer_app: Flask, admin: bool,
+) -> None:
+    client = transfer_app.test_client()
+    source_before = _export(transfer_app)
+    destination_before = _export(transfer_app, user_id=OTHER)
+    backup = _export(transfer_app)
+    if admin:
+        # A different instance can have different account IDs, names, and dates.
+        backup["user"][0].update(id=456, username="local member", created_at="2026-05-01T12:00:00")
+        for table in set(models.db.metadata.tables) - {"user"}:
+            for row in backup[table]:
+                row["user_id"] = 456
+        response = client.post(f"/api/db/import?user_id={OTHER}", headers=_headers(ADMIN, "admin"), json=backup)
+    else:
+        response = client.post("/api/data/import", headers=_headers(OTHER), json=backup)
+
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["users_restored"] == 1
+    assert _export(transfer_app) == source_before
+    imported = _export(transfer_app, user_id=OTHER)
+    assert imported["user"] == destination_before["user"]
+    for table in set(models.db.metadata.tables) - {"user"}:
+        assert len(imported[table]) == len(backup[table])
+        assert all(row["user_id"] == OTHER for row in imported[table])
+    food, = imported["food"]
+    assert food["name"] == source_before["food"][0]["name"]
+    assert food["id"] != source_before["food"][0]["id"]
+    assert imported["daily_log_item"][0]["food_id"] == food["id"]
+    assert all(serving["food_id"] == food["id"] for serving in imported["food_serving"])
+    destination = models.db.session.get(models.User, OTHER)
+    assert destination is not None
+    assert destination.oauth_id is None
+    assert destination.password_hash == "private-hash"
+
+
+def test_personal_transfers_cannot_target_other_accounts_or_use_admin_routes(transfer_app: Flask) -> None:
     client = transfer_app.test_client()
     headers = _headers()
     other = _export(transfer_app, user_id=OTHER)
@@ -192,7 +229,7 @@ def test_personal_transfers_reject_other_accounts_and_admin_routes(transfer_app:
     assert client.get(f"/api/data/export?user_id={OTHER}", headers=headers).status_code == 400
     assert client.get("/api/db/export", headers=headers).status_code == 403
     assert client.post("/api/db/import", headers=headers, json=other).status_code == 403
-    assert client.post("/api/data/import", headers=headers, json=other).status_code == 422
+    assert client.post(f"/api/data/import?user_id={OTHER}", headers=headers, json=other).status_code == 422
     assert client.post("/api/data/import", headers=headers, json=all_users).status_code == 422
     assert client.post("/api/data/import", headers=_headers(GUEST, "readonly"), json=other).status_code == 403
     assert client.get("/api/data/export").status_code == 401
@@ -210,7 +247,6 @@ def test_oauth_only_identity_resolves_the_signed_in_account(transfer_app: Flask)
     ("missing section", 422),
     ("cross-account row", 422),
     ("foreign reference", 422),
-    ("account mismatch", 422),
     ("account security field", 422),
     ("duplicate preferences", 409),
     ("external dependency", 422),
@@ -238,8 +274,6 @@ def test_failed_import_leaves_every_row_intact(transfer_app: Flask, problem: str
             backup["food"][0]["user_id"] = OTHER
         case "foreign reference":
             backup["daily_log_item"][0]["food_id"] = OTHER
-        case "account mismatch":
-            backup["user"][0]["created_at"] = "2026-04-05T00:00:00"
         case "account security field":
             backup["user"][0]["password_hash"] = "overwrite"
         case "duplicate preferences":
@@ -248,6 +282,16 @@ def test_failed_import_leaves_every_row_intact(transfer_app: Flask, problem: str
     response = client.post("/api/data/import", headers=_headers(), json=backup)
     assert response.status_code == status, response.get_json()
     assert _export(transfer_app, admin_url, **admin) == before
+
+
+def test_admin_bulk_import_rejects_mismatched_accounts(transfer_app: Flask) -> None:
+    admin = {"user_id": ADMIN, "role": "admin"}
+    before = _export(transfer_app, "/api/db/export", **admin)
+    backup = _export(transfer_app, "/api/db/export", **admin)
+    backup["user"][0]["created_at"] = "2026-04-05T00:00:00"
+    response = transfer_app.test_client().post("/api/db/import", headers=_headers(**admin), json=backup)
+    assert response.status_code == 422
+    assert _export(transfer_app, "/api/db/export", **admin) == before
 
 
 def test_invalid_request_and_unknown_admin_scope(transfer_app: Flask) -> None:

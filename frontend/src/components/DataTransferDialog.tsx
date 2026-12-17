@@ -171,12 +171,12 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                                 </>
                             )}
                             {!confirming && users && (
-                                <TextField select label="Account" value={userId} disabled={busy}
+                                <TextField select label={importing ? 'Destination' : 'Account'} value={userId} disabled={busy}
                                     onChange={(event) => {
                                         setUserId(event.target.value);
                                         setError('');
                                     }}>
-                                    <MenuItem value="">{importing ? 'All accounts in the file' : 'All accounts'}</MenuItem>
+                                    <MenuItem value="">{importing ? 'Match accounts from the file' : 'All accounts'}</MenuItem>
                                     {users.map((user) => (
                                         <MenuItem key={user.id} value={String(user.id)}>
                                             {user.username || 'Unnamed account'} (#{user.id})
@@ -187,9 +187,11 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                             {!confirming && (importing ? (
                                 <>
                                     <DialogContentText>
-                                        {admin
-                                            ? 'Import replaces existing app data for the selected accounts in this file.'
-                                            : 'Import replaces your current app data with a backup from your account.'}
+                                        {!admin
+                                            ? 'Import a single-account backup into your account. The backup can come from another user or server.'
+                                            : userId
+                                                ? 'Import a single-account backup into the selected destination, or restore its matching account from a multi-account backup.'
+                                                : 'Restore all accounts in the file. The accounts must match existing accounts on this server.'}
                                         {' '}Sign-in settings and account access will not change.
                                     </DialogContentText>
                                     <Button variant="outlined" disabled={busy} onClick={() => fileInput.current?.click()}>
