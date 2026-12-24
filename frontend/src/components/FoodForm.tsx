@@ -272,7 +272,8 @@ function FoodForm() {
     // the food-level unit_type toggle, so it can survive a different
     // alternative being promoted to primary via handleDeleteServing.
     const originalPrimaryAlt = (food?.nutrition_alternatives ?? []).find(alt => alt.is_primary);
-    const [primaryMeta, setPrimaryMeta] = useState<Pick<INutritionAlternative, "serving_value" | "serving_unit" | "serving_unit_kind">>({
+    const [primaryMeta, setPrimaryMeta] = useState<Pick<INutritionAlternative, "id" | "serving_value" | "serving_unit" | "serving_unit_kind">>({
+        id: originalPrimaryAlt?.id,
         serving_value: originalPrimaryAlt?.serving_value ?? 1,
         serving_unit: originalPrimaryAlt?.serving_unit ?? "",
         serving_unit_kind: originalPrimaryAlt?.serving_unit_kind ?? getValues("unit_type") ?? "solid",
@@ -529,6 +530,7 @@ function FoodForm() {
             const nextPrimary = { ...promotedAlt.nutrition };
             setPrimaryNutrition(nextPrimary);
             setPrimaryMeta({
+                id: promotedAlt.id,
                 serving_value: promotedAlt.serving_value,
                 serving_unit: promotedAlt.serving_unit,
                 serving_unit_kind: promotedAlt.serving_unit_kind,
@@ -572,6 +574,7 @@ function FoodForm() {
             const idx = Number(selectedKey.replace("alt-", ""));
             const selectedAlt = localAlternatives[idx];
             primaryAlt = {
+                id: selectedAlt?.id,
                 serving_value: selectedAlt?.serving_value ?? 1,
                 serving_unit: selectedAlt?.serving_unit ?? selectedNutrition.serving_size_description,
                 serving_unit_kind: selectedAlt?.serving_unit_kind ?? "solid",

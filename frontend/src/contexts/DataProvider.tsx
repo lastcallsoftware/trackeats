@@ -18,6 +18,7 @@ import {
     RECIPE_RECALC_TIMEOUT_MS,
 } from '@/utils/constants';
 import { generateIngredientSummary } from "../utils/generateIngredientSummary";
+import { resolveFoodServingNutrition } from "../utils/servingSizes";
 
 const SOCIAL_SEED_PROMPT_SEEN_KEY = 'social_seed_prompt_seen';
 
@@ -191,6 +192,7 @@ export type IIngredient = {
     id?: number,
     recipe_id?: number,
     food_ingredient_id?: number,
+    food_serving_id?: number | null,
     recipe_ingredient_id?: number,
     ordinal: number,
     servings: number
@@ -219,6 +221,7 @@ export type IDailyLogItem = {
     date: string           // ISO date string, e.g. "2026-04-02"
     recipe_id?: number | null
     food_id?: number | null
+    food_serving_id?: number | null
     servings: number
     price?: number
     ordinal: number
@@ -233,6 +236,7 @@ type DailyLogPayload = {
     notes?: string
     recipe_id?: number
     food_id?: number
+    food_serving_id?: number | null
 }
 
 export type DataContextType = {
@@ -391,6 +395,9 @@ export const DataProvider: React.FC<{children: React.ReactNode}> = ({children}) 
         }
         if (item.food_id != null) {
             payload.food_id = item.food_id
+            if (item.food_serving_id != null) {
+                payload.food_serving_id = item.food_serving_id
+            }
             return payload
         }
 
@@ -668,7 +675,7 @@ export const DataProvider: React.FC<{children: React.ReactNode}> = ({children}) 
 
                 if (ing.food_ingredient_id) {
                     food = foods.find(f => f.id === ing.food_ingredient_id);
-                    nutrition = food?.nutrition;
+                    nutrition = resolveFoodServingNutrition(food, ing.food_serving_id);
                 } else if (ing.recipe_ingredient_id) {
                     recipe = recipes.find(r => r.id === ing.recipe_ingredient_id);
                     nutrition = recipe?.nutrition;

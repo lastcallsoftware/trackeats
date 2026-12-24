@@ -11,6 +11,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
+import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
@@ -20,7 +21,8 @@ import { NutritionLabel } from './NutritionLabel';
 import FoodPickerTable from './FoodPickerTable';
 import RecipePickerTable from './RecipePickerTable';
 import { useData, DailyLogItem } from '@/utils/useData';
-import { IDailyLogItem, INutrition } from '../contexts/DataProvider';
+import { IDailyLogItem, IFood, INutrition } from '../contexts/DataProvider';
+import { formatServingLabel, getDefaultServingId } from '../utils/servingSizes';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 
@@ -79,6 +81,7 @@ function getEntrySource(entry: IDailyLogItem): EntrySource {
 type DailyLogEntryFormProps = {
     title: string;
     entry: IDailyLogItem;
+    selectedFood?: IFood;
     selectedEntryLabel: string | null;
     onOpenEntryPicker: () => void;
     onEntryChange: (updater: (prev: IDailyLogItem) => IDailyLogItem) => void;
@@ -92,6 +95,7 @@ type DailyLogEntryFormProps = {
 function DailyLogEntryForm({
     title,
     entry,
+    selectedFood,
     selectedEntryLabel,
     onOpenEntryPicker,
     onEntryChange,
@@ -101,6 +105,7 @@ function DailyLogEntryForm({
     onCancel,
     readOnly = false,
 }: DailyLogEntryFormProps) {
+    const servingAlternatives = selectedFood?.nutrition_alternatives ?? [];
     return (
         <Paper variant="outlined" sx={{ mt: 0, p: 2, mb: 2 }}>
             <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>{title}</Typography>
@@ -165,6 +170,26 @@ function DailyLogEntryForm({
                         },
                     }}
                 />
+                {entry.food_id != null && servingAlternatives.length > 1 && (
+                    <TextField
+                        select
+                        label="Serving Size"
+                        size="small"
+                        value={entry.food_serving_id ?? ''}
+                        onChange={e => onEntryChange(prev => ({
+                            ...prev,
+                            food_serving_id: e.target.value === '' ? null : Number(e.target.value),
+                        }))}
+                        sx={{ minWidth: 160 }}
+                        disabled={readOnly}
+                    >
+                        {servingAlternatives.map(alt => (
+                            <MenuItem key={alt.id ?? `${alt.serving_value}-${alt.serving_unit}`} value={alt.id ?? ''}>
+                                {formatServingLabel(alt)}
+                            </MenuItem>
+                        ))}
+                    </TextField>
+                )}
                 <TextField
                     label="Notes"
                     size="small"
@@ -474,9 +499,15 @@ function DailyLogPage() {
 
     const applyPickedEntry = (entry: IDailyLogItem, source: EntrySource, selectedId: number | null): IDailyLogItem => {
         if (source === 'food') {
-            return { ...entry, food_id: selectedId, recipe_id: null };
+            const food = selectedId != null ? foods.find(f => f.id === selectedId) : undefined;
+            return {
+                ...entry,
+                food_id: selectedId,
+                recipe_id: null,
+                food_serving_id: getDefaultServingId(food),
+            };
         }
-        return { ...entry, recipe_id: selectedId, food_id: null };
+        return { ...entry, recipe_id: selectedId, food_id: null, food_serving_id: null };
     };
 
     const openEntryPicker = (target: 'add' | 'edit', entry: IDailyLogItem) => {
@@ -549,7 +580,21 @@ function DailyLogPage() {
     const handleEditOpen = () => {
         if (!canWrite) return;
         if (!selectedItem) return;
-        setEditForm({ ...selectedItem });
+        const food = selectedItem.food_id != null
+            ? foods.find(f => f.id === selectedItem.food_id)
+            : undefined;
+        // DailyLogItem snapshots nutrition instead of persisting food_serving_id,
+        // so match the stored serving_size_description when opening Edit.
+        const matchedAlt = food?.nutrition_alternatives?.find(
+            a => a.nutrition.serving_size_description === selectedItem.nutrition?.serving_size_description
+        );
+        const primaryAlt = food?.nutrition_alternatives?.find(a => a.is_primary);
+        setEditForm({
+            ...selectedItem,
+            food_serving_id: selectedItem.food_id != null
+                ? (matchedAlt?.id ?? primaryAlt?.id ?? null)
+                : null,
+        });
         setShowEditForm(true);
     };
 
@@ -662,6 +707,7 @@ function DailyLogPage() {
                         <DailyLogEntryForm
                             title="Add Entry"
                             entry={addForm}
+                            selectedFood={addForm.food_id != null ? foods.find(f => f.id === addForm.food_id) : undefined}
                             selectedEntryLabel={resolveDailyLogEntryLabel(addForm)}
                             onOpenEntryPicker={() => openEntryPicker('add', addForm)}
                             onEntryChange={(updater) => setAddForm(prev => updater(prev))}
@@ -678,6 +724,7 @@ function DailyLogPage() {
                         <DailyLogEntryForm
                             title="Edit Entry"
                             entry={editForm}
+                            selectedFood={editForm.food_id != null ? foods.find(f => f.id === editForm.food_id) : undefined}
                             selectedEntryLabel={resolveDailyLogEntryLabel(editForm)}
                             onOpenEntryPicker={() => openEntryPicker('edit', editForm)}
                             onEntryChange={(updater) => setEditForm(prev => (prev ? updater(prev) : prev))}

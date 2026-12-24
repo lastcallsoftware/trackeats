@@ -41,7 +41,12 @@ export const RecipeCompositionView: React.FC<RecipeCompositionViewProps> = ({
             if (food) {
               name = food.name
               subtype = food.subtype
-              calories = food.nutrition.calories * ingredient.servings
+              const selectedServing =
+                ingredient.food_serving_id != null
+                  ? food.nutrition_alternatives?.find((alt) => alt.id === ingredient.food_serving_id)
+                  : undefined
+              const nutrition = selectedServing?.nutrition ?? food.nutrition
+              calories = nutrition.calories * ingredient.servings
             }
           }
 

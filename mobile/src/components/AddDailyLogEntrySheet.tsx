@@ -14,6 +14,7 @@ import { IFood } from '@/types/food'
 import { IRecipe } from '@/types/recipe'
 import { useFoods, filterFoods } from '@/hooks/useFoods'
 import { useRecipes, filterRecipes } from '@/hooks/useRecipes'
+import { formatServingLabel, getDefaultServingId } from '@/utils/servingSizes'
 
 type MutationState = {
   mutate: (data: any) => void
@@ -46,6 +47,7 @@ export function AddDailyLogEntrySheet({
   const [searchText, setSearchText] = useState('')
   const [searchMode, setSearchMode] = useState<'food' | 'recipe'>('food')
   const [selectedFoodId, setSelectedFoodId] = useState<number | null>(null)
+  const [selectedFoodServingId, setSelectedFoodServingId] = useState<number | null>(null)
   const [selectedRecipeId, setSelectedRecipeId] = useState<number | null>(null)
   const [servingsText, setServingsText] = useState('1')
 
@@ -81,6 +83,7 @@ export function AddDailyLogEntrySheet({
 
   const handleSelectFood = useCallback((food: IFood) => {
     setSelectedFoodId(food.id || null)
+    setSelectedFoodServingId(getDefaultServingId(food))
     setSelectedRecipeId(null)
     setSearchText('')
   }, [])
@@ -88,6 +91,7 @@ export function AddDailyLogEntrySheet({
   const handleSelectRecipe = useCallback((recipe: IRecipe) => {
     setSelectedRecipeId(recipe.id)
     setSelectedFoodId(null)
+    setSelectedFoodServingId(null)
     setSearchText('')
   }, [])
 
@@ -112,16 +116,18 @@ export function AddDailyLogEntrySheet({
     addEntry.mutate({
       date,
       food_id: selectedFoodId ?? undefined,
+      food_serving_id: selectedFoodId !== null ? (selectedFoodServingId ?? undefined) : undefined,
       recipe_id: selectedRecipeId ?? undefined,
       servings,
     })
-  }, [servingsText, selectedFoodId, selectedRecipeId, date, addEntry])
+  }, [servingsText, selectedFoodId, selectedFoodServingId, selectedRecipeId, date, addEntry])
 
   React.useEffect(() => {
     if (visible && hasSubmitted && addEntry.isSuccess) {
       setSearchText('')
       setSearchMode('food')
       setSelectedFoodId(null)
+      setSelectedFoodServingId(null)
       setSelectedRecipeId(null)
       setServingsText('1')
       setHasSubmitted(false)
@@ -143,6 +149,7 @@ export function AddDailyLogEntrySheet({
   }, [visible, hasSubmitted, addEntry.isError, addEntry.error])
 
   const selectedFood = allFoods.find((f) => f.id === selectedFoodId)
+  const selectedFoodAlternatives = selectedFood?.nutrition_alternatives ?? []
   const selectedRecipe = allRecipes.find((r) => r.id === selectedRecipeId)
   const selectedLabel = selectedFood
     ? `Selected: ${selectedFood.name}`
@@ -224,6 +231,29 @@ export function AddDailyLogEntrySheet({
             )}
             {selectedLabel && <Text style={styles.selectedText}>{selectedLabel}</Text>}
           </View>
+
+          {selectedFood && selectedFoodAlternatives.length > 1 && (
+            <View style={styles.section}>
+              <Text style={styles.sectionLabel}>Serving Size</Text>
+              <View style={styles.servingOptionsList}>
+                {selectedFoodAlternatives.map((alt) => {
+                  const isSelected = alt.id != null && alt.id === selectedFoodServingId
+                  return (
+                    <TouchableOpacity
+                      key={alt.id ?? `${alt.serving_value}-${alt.serving_unit}`}
+                      style={[styles.servingOption, isSelected && styles.servingOptionActive]}
+                      onPress={() => setSelectedFoodServingId(alt.id ?? null)}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={[styles.servingOptionText, isSelected && styles.servingOptionTextActive]}>
+                        {formatServingLabel(alt)}
+                      </Text>
+                    </TouchableOpacity>
+                  )
+                })}
+              </View>
+            </View>
+          )}
 
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>Servings</Text>
@@ -412,6 +442,29 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#007AFF',
     paddingTop: 8,
+  },
+  servingOptionsList: {
+    gap: 8,
+  },
+  servingOption: {
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#fff',
+  },
+  servingOptionActive: {
+    borderColor: '#007AFF',
+    backgroundColor: '#eef6ff',
+  },
+  servingOptionText: {
+    fontSize: 14,
+    color: '#333',
+  },
+  servingOptionTextActive: {
+    color: '#007AFF',
+    fontWeight: '600',
   },
   buttonContainer: {
     flexDirection: 'row',

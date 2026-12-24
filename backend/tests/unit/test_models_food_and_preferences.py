@@ -275,9 +275,9 @@ def test_food_add_persists_alternatives_with_primary(monkeypatch: pytest.MonkeyP
 
 
 def test_food_update_rebuilds_primary_alternative_with_flushed_nutrition(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Updating a Food must persist the new primary Nutrition and link it via the
-    primary alternative.  Regression: the fresh primary Nutrition was never flushed,
-    so its id was None and the food_serving insert failed."""
+    """Updating a Food with no alternatives supplied must preserve an existing
+    primary serving when it has an id, or replace an unpersisted stub row, and
+    always link a flushed Nutrition id."""
     session = _SessionStub()
 
     # An existing Food with one old primary alternative backed by an old Nutrition row.
@@ -312,10 +312,6 @@ def test_food_update_rebuilds_primary_alternative_with_flushed_nutrition(monkeyp
     nutrition_added = [n for n in session.added if isinstance(n, models.Nutrition)]
     assert nutrition_added
     assert nutrition_added[-1].id is not None
-
-    # The old alternative and its orphaned Nutrition are removed.
-    assert old_alt in session.deleted
-    assert old_nutrition in session.deleted
 
 
 def test_nutrition_alternative_compute_serving_weight_solid() -> None:

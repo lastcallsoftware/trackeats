@@ -719,6 +719,7 @@ class Ingredient(db.Model):
     user_id: Mapped[int] = mapped_column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     recipe_id: Mapped[int] = mapped_column(db.Integer, db.ForeignKey("recipe.id"), nullable=True)
     food_ingredient_id: Mapped[int | None] = mapped_column(db.Integer, db.ForeignKey("food.id"), nullable=True)
+    food_serving_id: Mapped[int | None] = mapped_column(db.Integer, db.ForeignKey("food_serving.id"), nullable=True)
     recipe_ingredient_id: Mapped[int | None] = mapped_column(db.Integer, db.ForeignKey("recipe.id"), nullable=True)
     ordinal: Mapped[int] = mapped_column(db.Integer, nullable=False)
     servings: Mapped[float] = mapped_column(db.Float, nullable=False, default=0)
@@ -739,6 +740,7 @@ class Ingredient(db.Model):
         self.user_id = user_id
         self.recipe_id = ingredient_request.recipe_id
         self.food_ingredient_id = ingredient_request.food_ingredient_id
+        self.food_serving_id = ingredient_request.food_serving_id
         self.recipe_ingredient_id = ingredient_request.recipe_ingredient_id
         self.ordinal = ingredient_request.ordinal
         self.servings = ingredient_request.servings
@@ -749,6 +751,7 @@ class Ingredient(db.Model):
             "user_id": self.user_id,
             "recipe_id": self.recipe_id,
             "food_ingredient_id": self.food_ingredient_id,
+            "food_serving_id": self.food_serving_id,
             "recipe_ingredient_id": self.recipe_ingredient_id,
             "ordinal": self.ordinal,
             "servings": self.servings,
@@ -803,6 +806,7 @@ class Ingredient(db.Model):
         """Create a new Ingredient record from a validated IngredientRequest schema."""
         recipe_id = recipe_id_override if recipe_id_override is not None else ingredient_request.recipe_id
         food_ingredient_id = ingredient_request.food_ingredient_id
+        food_serving_id = ingredient_request.food_serving_id
         recipe_ingredient_id = ingredient_request.recipe_ingredient_id
         servings = ingredient_request.servings
         ordinal = ingredient_request.ordinal
@@ -818,6 +822,8 @@ class Ingredient(db.Model):
                 recipe_id = recipe_keys[recipe_id]
                 if food_ingredient_id:
                     food_ingredient_id = food_keys[food_ingredient_id]
+                if food_serving_id and "food_servings" in keylists:
+                    food_serving_id = keylists["food_servings"][food_serving_id]
                 if recipe_ingredient_id:
                     recipe_ingredient_id = recipe_keys[recipe_ingredient_id]
 
@@ -843,15 +849,20 @@ class Ingredient(db.Model):
             if food_ingredient_id:
                 food_ingredient_dao = Food.get(user_id, food_ingredient_id)
 
-                ingredient_nutrition_dao = food_ingredient_dao.primary_nutrition
+                selected_serving = food_ingredient_dao.resolve_serving(food_serving_id)
+                ingredient_nutrition_dao = (
+                    selected_serving.nutrition if selected_serving else food_ingredient_dao.primary_nutrition
+                )
                 if not ingredient_nutrition_dao:
                     raise ValueError(f"Ingredient record {food_ingredient_id} has no primary Nutrition record")
 
                 recipe_nutrition_dao.sum(ingredient_nutrition_dao, servings)
-                price_per_serving = (food_ingredient_dao.price or 0) / food_ingredient_dao.servings
+                price_per_serving = food_ingredient_dao.price_per_serving_for(selected_serving)
                 recipe_dao.price = (recipe_dao.price or 0) + round(price_per_serving * servings, 2)
 
             elif recipe_ingredient_id:
+                if food_serving_id is not None:
+                    raise ValueError("food_serving_id can only be provided for food ingredients")
                 recipe_ingredient_dao = Recipe.get(user_id, recipe_ingredient_id)
 
                 ingredient_nutrition_dao = db.session.get(Nutrition, recipe_ingredient_dao.nutrition_id)
@@ -879,6 +890,7 @@ class Ingredient(db.Model):
                     "id": None,
                     "recipe_id": recipe_id,
                     "food_ingredient_id": food_ingredient_id,
+                    "food_serving_id": food_serving_id,
                     "recipe_ingredient_id": recipe_ingredient_id,
                     "ordinal": ordinal,
                     "servings": servings,
@@ -975,6 +987,60 @@ class Food(db.Model):
             (alt for alt in (self.nutrition_alternatives or []) if alt.is_primary), None
         )
         return primary_alt.nutrition if primary_alt else None
+
+    @property
+    def primary_serving(self) -> FoodServing | None:
+        """Return the primary FoodServing record for this Food, if one exists."""
+        return next(
+            (alt for alt in (self.nutrition_alternatives or []) if alt.is_primary), None
+        )
+
+    def resolve_serving(self, food_serving_id: int | None) -> FoodServing | None:
+        """
+        Look up the requested FoodServing on this Food.
+
+        When food_serving_id is None, fall back to the food's primary serving
+        so legacy callers and older ingredients keep working unchanged. When an
+        explicit ID is provided, require that it actually belongs to this Food
+        (and owner) rather than silently falling back to primary.
+        """
+        if food_serving_id is None:
+            return self.primary_serving
+        serving = next(
+            (alt for alt in (self.nutrition_alternatives or []) if alt.id == food_serving_id),
+            None,
+        )
+        if serving is None or serving.user_id != self.user_id:
+            raise ValueError(
+                f"Serving size {food_serving_id} does not belong to Food {self.id}"
+            )
+        return serving
+
+    def serving_price_scale(self, serving: FoodServing | None) -> float:
+        """
+        Compute how much a selected serving's price should be scaled relative to
+        the food's primary serving.
+
+        When the selected serving is primary (or missing), the scale is 1.0.
+        For alternate servings, scale by selected_weight_g / primary_weight_g
+        when both weights are known and positive; otherwise leave price unscaled.
+        """
+        if serving is None or serving.is_primary:
+            return 1.0
+        primary = self.primary_serving
+        if primary is None:
+            return 1.0
+        selected_g = serving.compute_serving_weight_g(self.density)
+        primary_g = primary.compute_serving_weight_g(self.density)
+        if selected_g is None or primary_g is None or selected_g <= 0 or primary_g <= 0:
+            return 1.0
+        return selected_g / primary_g
+
+    def price_per_serving_for(self, serving: FoodServing | None) -> float:
+        """Return the price of one unit of the given serving for this Food."""
+        if not self.price or not self.servings:
+            return 0.0
+        return (self.price / self.servings) * self.serving_price_scale(serving)
 
     def from_schema(self, user_id: int, food_request: FoodRequest) -> None:
         """Load Food attributes from a FoodRequest Pydantic schema."""
@@ -1254,13 +1320,84 @@ class Food(db.Model):
             # Update the data fields from schema
             food_dao.from_schema(user_id, food)
 
-            # Replace nutrition alternatives (serving sizes).  The food_serving
-            # table is the single source of truth.  Delete the old alternatives and all
-            # of their Nutrition records.  The primary is NOT reused: from_schema()
-            # above rebuilds a brand-new primary Nutrition from the submitted schema,
-            # so every old Nutrition row here is now orphaned and must be removed.
-            primary_nutrition = food_dao.primary_nutrition
-            for old_alt in list(food_dao.nutrition_alternatives or []):
+            # Reconcile nutrition alternatives (serving sizes) IN PLACE so existing
+            # food_serving IDs remain stable for recipes/ingredients that reference
+            # them.  Remember: food_dao.from_schema() populated a transient
+            # _primary_nutrition holding the submitted primary Nutrition values,
+            # so we read those values out into each kept Nutrition row instead of
+            # deleting and recreating everything.
+            existing_by_id: dict[int, FoodServing] = {
+                alt.id: alt for alt in (food_dao.nutrition_alternatives or []) if alt.id is not None
+            }
+            existing_primary = next(
+                (alt for alt in (food_dao.nutrition_alternatives or []) if alt.is_primary), None
+            )
+
+            submitted_alts = list(food.nutrition_alternatives) if food.nutrition_alternatives else []
+            if submitted_alts:
+                # Ensure exactly one alternative is marked primary; if none is, default
+                # the first one to primary so the invariant is preserved.
+                if not any(a.is_primary for a in submitted_alts):
+                    submitted_alts[0] = submitted_alts[0].model_copy(update={"is_primary": True})
+            else:
+                # Back-compat: no alternatives provided, preserve the existing primary
+                # serving row (or create one below) with the submitted primary Nutrition.
+                submitted_alts = [
+                    NutritionAlternativeRequest(
+                        id=existing_primary.id if existing_primary else None,
+                        serving_value=(
+                            existing_primary.serving_value
+                            if existing_primary and existing_primary.serving_value is not None
+                            else 1.0
+                        ),
+                        serving_unit=(
+                            existing_primary.serving_unit
+                            if existing_primary and existing_primary.serving_unit is not None
+                            else (food.nutrition.serving_size_description or "serving")
+                        ),
+                        serving_unit_kind=(
+                            existing_primary.serving_unit_kind
+                            if existing_primary and existing_primary.serving_unit_kind is not None
+                            else food.unit_type
+                        ),
+                        ordinal=0,
+                        is_primary=True,
+                        nutrition=food.nutrition,
+                    )
+                ]
+
+            # Validate any submitted serving IDs belong to this Food before mutating.
+            seen_ids: set[int] = set()
+            for alt_request in submitted_alts:
+                if alt_request.id is not None:
+                    if alt_request.id not in existing_by_id:
+                        raise ValueError(
+                            f"Serving size {alt_request.id} does not belong to Food {food_id}"
+                        )
+                    if alt_request.id in seen_ids:
+                        raise ValueError(
+                            f"Duplicate serving size id {alt_request.id} in update request"
+                        )
+                    seen_ids.add(alt_request.id)
+
+            # Block removal of any serving still referenced by a recipe Ingredient.
+            removed_alts = [alt for alt_id, alt in existing_by_id.items() if alt_id not in seen_ids]
+            if removed_alts:
+                removed_ids = [alt.id for alt in removed_alts]
+                in_use_id = db.session.scalar(
+                    db.select(Ingredient.food_serving_id)
+                    .where(Ingredient.food_serving_id.in_(removed_ids))
+                    .limit(1)
+                )
+                if in_use_id is not None:
+                    in_use_alt = existing_by_id[in_use_id]
+                    raise ValueError(
+                        f"Serving size '{in_use_alt.serving_value:g} {in_use_alt.serving_unit}' "
+                        "is used in a recipe and cannot be removed"
+                    )
+
+            # Remove servings that are no longer present and not in use.
+            for old_alt in removed_alts:
                 old_nutrition_id = old_alt.nutrition_id
                 db.session.delete(old_alt)
                 if old_nutrition_id:
@@ -1268,36 +1405,31 @@ class Food(db.Model):
                     if old_nutrition:
                         db.session.delete(old_nutrition)
 
-            db.session.flush()
-
-            # Rebuild the primary Nutrition from the (possibly updated) schema.
-            # When from_schema() re-mapped the Food, it may have created a brand-new
-            # Nutrition object holding the input values.  That object is not yet
-            # persisted, so add it to the session and flush it to assign a primary
-            # key; the alternative rows reference nutrition_id and must not be None.
-            primary_nutrition = food_dao.primary_nutrition
-            if primary_nutrition is None:
-                primary_nutrition = Nutrition(user_id)
-                food_dao._primary_nutrition = primary_nutrition
-            primary_nutrition.from_schema(user_id, food.nutrition)
-            db.session.add(primary_nutrition)
-            db.session.flush()
-
-            if food.nutrition_alternatives:
-                sorted_alts = list(food.nutrition_alternatives)
-                # Ensure exactly one alternative is marked primary; if none is, default
-                # the first one to primary so the invariant is preserved.
-                if not any(a.is_primary for a in sorted_alts):
-                    sorted_alts[0] = sorted_alts[0].model_copy(update={"is_primary": True})
-                for alt_request in sorted_alts:
-                    if alt_request.is_primary:
-                        # Primary serving size reuses the Food's primary Nutrition record
-                        alt_nutrition = primary_nutrition
-                    else:
+            # Update kept servings in place (preserving PKs and reusing their
+            # Nutrition rows) and insert newly added servings.
+            for alt_request in submitted_alts:
+                nutrition_payload = food.nutrition if alt_request.is_primary else alt_request.nutrition
+                if alt_request.id is not None:
+                    alt_dao = existing_by_id[alt_request.id]
+                    alt_nutrition = (
+                        db.session.get(Nutrition, alt_dao.nutrition_id) if alt_dao.nutrition_id else None
+                    )
+                    if alt_nutrition is None:
                         alt_nutrition = Nutrition(user_id)
-                        alt_nutrition.from_schema(user_id, alt_request.nutrition)
                         db.session.add(alt_nutrition)
-                        db.session.flush()
+                    alt_nutrition.from_schema(user_id, nutrition_payload)
+                    db.session.flush()
+                    alt_dao.nutrition_id = alt_nutrition.id
+                    alt_dao.serving_value = alt_request.serving_value
+                    alt_dao.serving_unit = alt_request.serving_unit
+                    alt_dao.serving_unit_kind = alt_request.serving_unit_kind
+                    alt_dao.ordinal = alt_request.ordinal
+                    alt_dao.is_primary = alt_request.is_primary
+                else:
+                    alt_nutrition = Nutrition(user_id)
+                    alt_nutrition.from_schema(user_id, nutrition_payload)
+                    db.session.add(alt_nutrition)
+                    db.session.flush()
 
                     alt_dao = FoodServing(user_id=user_id)
                     alt_dao.food_id = food_id
@@ -1308,27 +1440,12 @@ class Food(db.Model):
                     alt_dao.ordinal = alt_request.ordinal
                     alt_dao.is_primary = alt_request.is_primary
                     db.session.add(alt_dao)
-            else:
-                # Back-compat: no alternatives provided, create a single primary
-                # alternative from the Food's primary Nutrition record.
-                alt_dao = FoodServing(user_id=user_id)
-                alt_dao.food_id = food_id
-                alt_dao.nutrition_id = primary_nutrition.id
-                alt_dao.serving_value = 1.0
-                alt_dao.serving_unit = primary_nutrition.serving_size_description or "serving"
-                alt_dao.serving_unit_kind = "solid"
-                alt_dao.ordinal = 0
-                alt_dao.is_primary = True
-                db.session.add(alt_dao)
 
             # Clear the transient _primary_nutrition so json() resolves the primary
             # from the persisted nutrition_alternatives relationship.
             food_dao._primary_nutrition = None
 
-            # The in-memory nutrition_alternatives collection is stale: it still
-            # references the old (deleted) alternatives and does not include the
-            # newly added ones. Refresh it so the caller's json() serialization
-            # reflects the actual saved state.
+            # Refresh so the caller's json() serialization reflects the saved state.
             db.session.flush()
             db.session.refresh(food_dao)
 
@@ -1737,8 +1854,10 @@ class Recipe(db.Model):
                     food_ingredient_dao = Food.get(user_id, ingredient_dao.food_ingredient_id)
                     if not food_ingredient_dao:
                         raise ValueError(f"Food Ingedient record {ingredient_dao.food_ingredient_id} not found")
-                    # Food nutrition now resolves via the primary food_serving.
-                    ingredient_nutrition_dao = food_ingredient_dao.primary_nutrition
+                    selected_serving = food_ingredient_dao.resolve_serving(ingredient_dao.food_serving_id)
+                    ingredient_nutrition_dao = (
+                        selected_serving.nutrition if selected_serving else food_ingredient_dao.primary_nutrition
+                    )
                     if not ingredient_nutrition_dao:
                         raise ValueError(
                             f"Nutrition record for Food ingredient {ingredient_dao.food_ingredient_id} not found"
@@ -1755,6 +1874,7 @@ class Recipe(db.Model):
                         raise ValueError(
                             f"Nutrition record for Recipe ingredient {ingredient_dao.recipe_ingredient_id} not found"
                         )
+                    selected_serving = None
                 else:
                     raise ValueError("Either food ID or recipe ID must be proviided for an ingredient, but not both")
 
@@ -1775,7 +1895,7 @@ class Recipe(db.Model):
                 # Add its price total
                 if food_ingredient_dao and food_ingredient_dao.price:
                     recipe_dao.price = round(
-                        recipe_dao.price + (food_ingredient_dao.price/food_ingredient_dao.servings * ingredient_dao.servings),
+                        recipe_dao.price + (food_ingredient_dao.price_per_serving_for(selected_serving) * ingredient_dao.servings),
                         2,
                     )
                 elif recipe_ingredient_dao and recipe_ingredient_dao.price:
@@ -1998,20 +2118,23 @@ class DailyLogItem(db.Model):
             source_nutrition_dao = db.session.get(Nutrition, source_dao.nutrition_id)
             if not source_nutrition_dao:
                 raise ValueError(f"Nutrition record for Recipe {log_request.recipe_id} not found")
-            source_servings = source_dao.servings
-            source_price = source_dao.price
-            source_modifier = (1.0 / source_servings) if source_servings else 0
+            entry_price = DailyLogItem.calculate_price(source_price, source_servings, log_request.servings)
         else:
-            # Food path: look up the Food and get its primary nutrition
+            # Food path: look up the Food and resolve the selected (or primary) serving
             assert log_request.food_id is not None
             source_dao = Food.get(user_id, log_request.food_id)
-            source_nutrition_dao = source_dao.primary_nutrition
+            selected_serving = source_dao.resolve_serving(log_request.food_serving_id)
+            source_nutrition_dao = (
+                selected_serving.nutrition if selected_serving else source_dao.primary_nutrition
+            )
             if not source_nutrition_dao:
                 raise ValueError(f"Nutrition record for Food {log_request.food_id} not found")
-            source_servings = source_dao.servings
-            source_price = source_dao.price
             # Food nutrition is already per serving; do not divide by food.servings.
             source_modifier = 1.0
+            entry_price = round(
+                source_dao.price_per_serving_for(selected_serving) * log_request.servings,
+                2,
+            )
 
         # Build nutrition snapshot
         snapshot = Nutrition(
@@ -2029,7 +2152,7 @@ class DailyLogItem(db.Model):
         ) or 0
 
         log_dao = DailyLogItem(user_id, log_request, ordinal=ordinal, nutrition_id=snapshot.id)
-        log_dao.price = DailyLogItem.calculate_price(source_price, source_servings, log_request.servings)
+        log_dao.price = entry_price
         db.session.add(log_dao)
         db.session.flush()
 
@@ -2047,6 +2170,7 @@ class DailyLogItem(db.Model):
             update_request.date,
             update_request.recipe_id,
             update_request.food_id,
+            update_request.food_serving_id,
         )
 
     @staticmethod
@@ -2054,7 +2178,8 @@ class DailyLogItem(db.Model):
                notes: str | None = None,
                date: str | None = None,
                recipe_id: int | None = None,
-               food_id: int | None = None) -> DailyLogItem:
+               food_id: int | None = None,
+               food_serving_id: int | None = None) -> DailyLogItem:
         """
         Update the date and/or food/recipe and/or servings and/or notes on an existing DailyLogItem entry.
 
@@ -2100,6 +2225,8 @@ class DailyLogItem(db.Model):
             snapshot.reset()
 
             if log_dao.recipe_id is not None:
+                if food_serving_id is not None:
+                    raise ValueError("food_serving_id cannot be provided for a recipe log entry")
                 source_dao = Recipe.get(user_id, log_dao.recipe_id)
                 source_nutrition_dao = db.session.get(Nutrition, source_dao.nutrition_id)
                 if not source_nutrition_dao:
@@ -2107,22 +2234,28 @@ class DailyLogItem(db.Model):
                 source_servings = source_dao.servings
                 source_price = source_dao.price
                 source_modifier = (1.0 / source_servings) if source_servings else 0
+                entry_price = DailyLogItem.calculate_price(source_price, source_servings, servings)
             else:
                 assert log_dao.food_id is not None
                 source_dao = Food.get(user_id, log_dao.food_id)
-                source_nutrition_dao = source_dao.primary_nutrition
+                selected_serving = source_dao.resolve_serving(food_serving_id)
+                source_nutrition_dao = (
+                    selected_serving.nutrition if selected_serving else source_dao.primary_nutrition
+                )
                 if not source_nutrition_dao:
                     raise ValueError(f"Nutrition record for Food {log_dao.food_id} not found")
-                source_servings = source_dao.servings
-                source_price = source_dao.price
                 # Food nutrition is already per serving; do not divide by food.servings.
                 source_modifier = 1.0
+                entry_price = round(
+                    source_dao.price_per_serving_for(selected_serving) * servings,
+                    2,
+                )
 
             snapshot.sum(source_nutrition_dao, servings, source_modifier)
 
             log_dao.servings = servings
             log_dao.notes = notes
-            log_dao.price = DailyLogItem.calculate_price(source_price, source_servings, servings)
+            log_dao.price = entry_price
 
             return log_dao
 

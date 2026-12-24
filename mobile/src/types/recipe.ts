@@ -8,6 +8,7 @@ export type IIngredient = {
   id: number
   recipe_id: number
   food_ingredient_id: number
+  food_serving_id?: number | null
   recipe_ingredient_id: number
   ordinal: number
   servings: number

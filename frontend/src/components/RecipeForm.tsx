@@ -16,6 +16,12 @@ import RecipePickerTable from "./RecipePickerTable";
 import TitleCard from "./TitleCard";
 import { generateIngredientSummary } from "../utils/generateIngredientSummary";
 import {
+    formatServingLabel,
+    getDefaultServingId,
+    getFoodPricePerServing,
+    resolveFoodServingNutrition,
+} from "../utils/servingSizes";
+import {
     Grid,
     TextField,
     MenuItem,
@@ -170,6 +176,7 @@ function RecipeForm() {
 
     const [selectedIngredientRowId, setSelectedIngredientRowId] = useState<number[] | null>(null)
     const [ingredientServings, setIngredientServings] = useState<number>(1)
+    const [ingredientFoodServingId, setIngredientFoodServingId] = useState<number | null>(null)
 
     const IngredientTypes = {FOOD_INGREDIENTS: "foodIngredients", RECIPE_INGREDENTS: "recipeIngedients"}
     const [selectedIngredientList, setSelectedIngredientList] = useState(IngredientTypes.FOOD_INGREDIENTS)
@@ -227,6 +234,13 @@ function RecipeForm() {
             );
             if (selectedIngredient) {
                 setIngredientServings(selectedIngredient.servings);
+                if (selectedIngredient.food_ingredient_id) {
+                    const food = foods.find(f => f.id === selectedIngredient.food_ingredient_id);
+                    const primaryId = food?.nutrition_alternatives?.find(a => a.is_primary)?.id ?? null;
+                    setIngredientFoodServingId(selectedIngredient.food_serving_id ?? primaryId);
+                } else {
+                    setIngredientFoodServingId(null);
+                }
             }
         }
         if (id !== null) setSelectedFoodOrRecipeRowId(null);
@@ -234,7 +248,15 @@ function RecipeForm() {
 
     const handleFoodOrRecipeRowSelect = (id: number | null) => {
         setSelectedFoodOrRecipeRowId(id);
-        if (id !== null) setSelectedIngredientRowId(null);
+        if (id !== null) {
+            setSelectedIngredientRowId(null);
+            if (selectedIngredientList === IngredientTypes.FOOD_INGREDIENTS) {
+                const food = foods.find((item: IFood) => item.id === id);
+                setIngredientFoodServingId(getDefaultServingId(food));
+            } else {
+                setIngredientFoodServingId(null);
+            }
+        }
     };
 
     const generateSummary = (nutrition: INutrition, food?: IFood, recipe?: IRecipe) => {
@@ -261,10 +283,15 @@ function RecipeForm() {
                 showToast("Food " + ingredient.food_ingredient_id + " for Ingredient not found", 'error');
                 return null;
             }
+            const nutrition = resolveFoodServingNutrition(food, ingredient.food_serving_id);
+            if (!nutrition) {
+                showToast("Selected serving size for Food " + ingredient.food_ingredient_id + " not found", 'error');
+                return null;
+            }
             return {
-                nutrition: food.nutrition,
+                nutrition,
                 modifier: 1,
-                ingredientServingPrice: food.price / food.servings,
+                ingredientServingPrice: getFoodPricePerServing(food, ingredient.food_serving_id),
                 food,
             };
         }
@@ -355,10 +382,19 @@ function RecipeForm() {
         if (selectedIngredientList === IngredientTypes.FOOD_INGREDIENTS) {
             const food: IFood|undefined = foods.find((item: IFood) => item.id == selectedFoodOrRecipeRowId);
             if (!food) { showToast("Food " + selectedFoodOrRecipeRowId + " not found", 'error'); return }
-            const summary = generateSummary(food.nutrition, food, undefined)
+            const resolvedServingId = ingredientFoodServingId ?? getDefaultServingId(food);
+            const nutrition = resolveFoodServingNutrition(food, resolvedServingId);
+            if (!nutrition) { showToast("Selected serving size for Food " + food.id + " not found", 'error'); return }
+            const summary = generateSummary(nutrition, food, undefined)
             const nextIngredients = [
                 ...ingredients,
-                { food_ingredient_id: food.id, ordinal: ingredients.length, servings: ingredientServings, summary },
+                {
+                    food_ingredient_id: food.id,
+                    food_serving_id: resolvedServingId,
+                    ordinal: ingredients.length,
+                    servings: ingredientServings,
+                    summary,
+                },
             ];
             setIngredients(nextIngredients);
             recalculateRecipeTotals(nextIngredients);
@@ -391,10 +427,12 @@ function RecipeForm() {
         const ingredient: IIngredient|undefined = findIngredient(selectedIngredientRowId)
         if (!ingredient) { showToast("Ingredient not found", 'error'); return }
 
+        let nextFoodServingId: number | null | undefined = ingredient.food_serving_id;
         if (ingredient.food_ingredient_id) {
             food = foods.find((item: IFood) => item.id == ingredient.food_ingredient_id);
             if (!food) { showToast("Food " + ingredient.food_ingredient_id + " for Ingredient not found", 'error'); return }
-            nutrition = food.nutrition
+            nextFoodServingId = ingredientFoodServingId;
+            nutrition = resolveFoodServingNutrition(food, nextFoodServingId);
         } else if (ingredient.recipe_ingredient_id) {
             recipe = recipes.find((item: IRecipe) => item.id === ingredient.recipe_ingredient_id);
             if (!recipe) { showToast("Recipe " + ingredient.recipe_ingredient_id + " for Ingredient not found", 'error'); return }
@@ -409,7 +447,12 @@ function RecipeForm() {
         summary = generateSummary(nutrition, food, recipe)
         const nextIngredients = ingredients.map((item) =>
             isSameIngredientRow(item, selectedIngredientRowId)
-                ? { ...item, summary, servings: ingredientServings }
+                ? {
+                    ...item,
+                    summary,
+                    servings: ingredientServings,
+                    ...(item.food_ingredient_id ? { food_serving_id: nextFoodServingId } : {}),
+                }
                 : item
         )
         setIngredients(nextIngredients)
@@ -482,6 +525,7 @@ function RecipeForm() {
             fetchIngredients(Number(copyFromId)).then(loaded =>
                 setIngredients(loaded.map(ing => ({
                     food_ingredient_id: ing.food_ingredient_id,
+                    food_serving_id: ing.food_serving_id,
                     recipe_ingredient_id: ing.recipe_ingredient_id,
                     ordinal: ing.ordinal,
                     servings: ing.servings,
@@ -496,6 +540,17 @@ function RecipeForm() {
     const noFoodOrRecipeSelected = selectedFoodOrRecipeRowId == null;
     const noServingsForAdd = ingredientServings <= 0;
     const invalidServingsForUpdate = ingredientServings < 0;
+
+    const activeFoodForServingSelector: IFood | undefined = useMemo(() => {
+        if (selectedIngredientRowId && selectedIngredientRowId[0]) {
+            return foods.find(f => f.id === selectedIngredientRowId[0]);
+        }
+        if (selectedFoodOrRecipeRowId !== null && selectedIngredientList === IngredientTypes.FOOD_INGREDIENTS) {
+            return foods.find(f => f.id === selectedFoodOrRecipeRowId);
+        }
+        return undefined;
+    }, [selectedIngredientRowId, selectedFoodOrRecipeRowId, selectedIngredientList, IngredientTypes.FOOD_INGREDIENTS, foods]);
+    const activeServingAlternatives = activeFoodForServingSelector?.nutrition_alternatives ?? [];
 
     const incrementIngredientServings = () => {
         setIngredientServings(prev => prev + 1);
@@ -522,7 +577,7 @@ function RecipeForm() {
                 return total;
             }
 
-            return total + (food.price / food.servings) * ingredient.servings;
+            return total + getFoodPricePerServing(food, ingredient.food_serving_id) * ingredient.servings;
         }
 
         if (ingredient.recipe_ingredient_id) {
@@ -887,6 +942,24 @@ function RecipeForm() {
                                         }}
                                     />
                                 </Tooltip>
+
+                                {activeServingAlternatives.length > 1 && (
+                                    <TextField
+                                        select
+                                        label="Serving Size"
+                                        id="ingredientFoodServingSelect"
+                                        value={ingredientFoodServingId ?? ""}
+                                        onChange={(e) => setIngredientFoodServingId(e.target.value === "" ? null : Number(e.target.value))}
+                                        size="small"
+                                        sx={{ minWidth: 160 }}
+                                    >
+                                        {activeServingAlternatives.map((alt) => (
+                                            <MenuItem key={alt.id ?? `${alt.serving_value}-${alt.serving_unit}`} value={alt.id ?? ""}>
+                                                {formatServingLabel(alt)}
+                                            </MenuItem>
+                                        ))}
+                                    </TextField>
+                                )}
 
                                 <Divider orientation="vertical" flexItem />
 

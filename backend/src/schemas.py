@@ -325,10 +325,18 @@ class IngredientRequest(BaseModel):
     id: int | None = None
     recipe_id: int | None = None
     food_ingredient_id: int | None = None
+    food_serving_id: int | None = None
     recipe_ingredient_id: int | None = None
     ordinal: int | None = None
     servings: float
     summary: str | None = None
+
+    @field_validator("food_serving_id")
+    @classmethod
+    def validate_food_serving_id(cls, v: int | None) -> int | None:
+        if v is not None and v <= 0:
+            raise ValueError("food_serving_id must be greater than 0")
+        return v
 
     @field_validator("ordinal")
     @classmethod
@@ -343,6 +351,12 @@ class IngredientRequest(BaseModel):
         if v <= 0:
             raise ValueError("servings must be greater than 0")
         return v
+
+    @model_validator(mode="after")
+    def validate_food_serving_source(self) -> "IngredientRequest":
+        if self.food_serving_id is not None and self.food_ingredient_id is None:
+            raise ValueError("food_serving_id can only be provided for food ingredients")
+        return self
 
 
 def _empty_ingredient_requests() -> list[IngredientRequest]:
@@ -401,6 +415,7 @@ class DailyLogItemRequest(BaseModel):
     date: str  # YYYY-MM-DD format
     recipe_id: int | None = None
     food_id: int | None = None
+    food_serving_id: int | None = None
     servings: float
     notes: str | None = None
 
@@ -431,6 +446,15 @@ class DailyLogItemRequest(BaseModel):
             raise ValueError("food_id must be greater than 0")
         return v
 
+    @field_validator("food_serving_id")
+    @classmethod
+    def validate_food_serving_id(cls, v: int | None) -> int | None:
+        if v is None:
+            return v
+        if v <= 0:
+            raise ValueError("food_serving_id must be greater than 0")
+        return v
+
     @field_validator("servings")
     @classmethod
     def validate_servings(cls, v: float) -> float:
@@ -444,6 +468,8 @@ class DailyLogItemRequest(BaseModel):
             raise ValueError("Exactly one of recipe_id or food_id must be provided, not both")
         if self.recipe_id is None and self.food_id is None:
             raise ValueError("Exactly one of recipe_id or food_id must be provided")
+        if self.food_serving_id is not None and self.recipe_id is not None:
+            raise ValueError("food_serving_id cannot be provided with recipe_id")
         return self
 
 
@@ -451,6 +477,7 @@ class DailyLogItemUpdateRequest(BaseModel):
     """Validate a daily log item update request."""
     recipe_id: int | None = None
     food_id: int | None = None
+    food_serving_id: int | None = None
     servings: float
     date: str | None = None
     notes: str | None = None
@@ -471,6 +498,15 @@ class DailyLogItemUpdateRequest(BaseModel):
             return v
         if v <= 0:
             raise ValueError("food_id must be greater than 0")
+        return v
+
+    @field_validator("food_serving_id")
+    @classmethod
+    def validate_food_serving_id(cls, v: int | None) -> int | None:
+        if v is None:
+            return v
+        if v <= 0:
+            raise ValueError("food_serving_id must be greater than 0")
         return v
 
     @field_validator("date")
@@ -495,6 +531,8 @@ class DailyLogItemUpdateRequest(BaseModel):
     def validate_at_most_one_source(self) -> "DailyLogItemUpdateRequest":
         if self.recipe_id is not None and self.food_id is not None:
             raise ValueError("recipe_id and food_id cannot both be provided")
+        if self.food_serving_id is not None and self.recipe_id is not None:
+            raise ValueError("food_serving_id cannot be provided with recipe_id")
         return self
 
 

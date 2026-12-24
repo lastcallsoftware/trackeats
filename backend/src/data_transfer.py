@@ -13,13 +13,24 @@ from models import DailyLogItem, Food, FoodServing, Ingredient, Nutrition, Prefe
 
 FORMAT_VERSION = 1
 FORMAT_NAME = "trackeats-data"
+
+
+def _table(model: Any) -> Table:
+    return cast(Table, model.__table__)
+
+
 # Parents precede dependents for inserts; deletes use the reverse order.
-TABLES = tuple(cast(Table, model.__table__) for model in (
+TABLES = tuple(_table(model) for model in (
     Preferences, Nutrition, Food, Recipe, FoodServing, Ingredient, DailyLogItem,
 ))
 USER_FIELDS = ("id", "username", "created_at", "seed_requested", "seed_version", "seeded_at")
-USER_TABLE = cast(Table, User.__table__)
-REFERENCED_TABLES = (Nutrition.__tablename__, Food.__tablename__, Recipe.__tablename__)
+USER_TABLE = _table(User)
+REFERENCED_TABLES = (
+    Nutrition.__tablename__,
+    Food.__tablename__,
+    Recipe.__tablename__,
+    FoodServing.__tablename__,
+)
 
 
 class TransferError(ValueError):
@@ -71,7 +82,7 @@ def _column_value(column: Column[Any], value: Any) -> Any:
             return value
         if isinstance(kind, types.Integer) and type(value) is int and -(2**31) <= value < 2**31:
             return value
-        if isinstance(kind, types.Float) and type(value) in (int, float) and isfinite(value):
+        if isinstance(kind, types.Float) and type(value) in (int, float) and isfinite(cast(int | float, value)):
             return value
         if isinstance(kind, types.Numeric) and not isinstance(kind, types.Float) and type(value) in (str, int, float):
             number = Decimal(str(value))
@@ -90,7 +101,7 @@ def _column_value(column: Column[Any], value: Any) -> Any:
             if isinstance(value, str) and (kind.length is None or len(value) <= kind.length):
                 return value
         if isinstance(kind, types.JSON) and isinstance(value, dict):
-            return value
+            return cast(dict[str, Any], value)
     except (ValueError, InvalidOperation, OverflowError):
         pass
     raise TransferError(f"Invalid {column.table.name}.{column.name} value")
@@ -102,9 +113,12 @@ def _section(payload: dict[str, Any], table: Table, fields: tuple[str, ...]) -> 
         raise TransferError(f"Missing or invalid {table.name} section")
     rows: dict[int, dict[str, Any]] = {}
     for raw in cast(list[Any], entries):
-        if not isinstance(raw, dict) or set(raw) != set(fields):
+        if not isinstance(raw, dict):
             raise TransferError(f"Invalid fields in the {table.name} section")
-        row = {field: _column_value(table.c[field], raw[field]) for field in fields}
+        raw_row = cast(dict[str, Any], raw)
+        if set(raw_row) != set(fields):
+            raise TransferError(f"Invalid fields in the {table.name} section")
+        row = {field: _column_value(table.c[field], raw_row[field]) for field in fields}
         if row["id"] <= 0 or row["id"] in rows:
             raise TransferError(f"Invalid or duplicate ID in the {table.name} section")
         rows[row["id"]] = row
@@ -122,8 +136,8 @@ def _references(table: Table) -> dict[str, str]:
 def _prepare_additive_import(
     rows: dict[str, dict[int, dict[str, Any]]],
     destinations: dict[int, int],
-) -> dict[int, int]:
-    """Keep existing unique records and return the food IDs that should be reused."""
+) -> tuple[dict[int, int], dict[int, int]]:
+    """Keep existing unique records and return reused food and food_serving ID maps."""
     preferences = rows[Preferences.__tablename__]
     for row_id, row in list(preferences.items()):
         existing = db.session.scalar(db.select(Preferences.id).where(
@@ -148,13 +162,46 @@ def _prepare_additive_import(
 
     # A reused food keeps its existing servings and primary serving. Avoid
     # importing unused nutrition from the skipped servings, but keep snapshots
-    # still referenced by the imported recipes or logs.
+    # still referenced by the imported recipes or logs. Also map any skipped
+    # serving IDs that imported ingredients reference onto a matching serving on
+    # the reused food (by value/unit/kind, or primary if is_primary).
     servings = rows[FoodServing.__tablename__]
-    skipped_nutrition = set()
+    reused_servings: dict[int, int] = {}
+    existing_servings_by_food: dict[int, list[FoodServing]] = {}
+    if reused_foods:
+        for existing_serving in db.session.scalars(
+            db.select(FoodServing).where(FoodServing.food_id.in_(list(reused_foods.values())))
+        ):
+            existing_servings_by_food.setdefault(existing_serving.food_id, []).append(existing_serving)
+
+    skipped_nutrition: set[int] = set()
+    skipped_servings: dict[int, dict[str, Any]] = {}
     for row_id, row in list(servings.items()):
         if row["food_id"] in reused_foods:
             skipped_nutrition.add(row["nutrition_id"])
+            skipped_servings[row_id] = row
+            target_food_id = reused_foods[row["food_id"]]
+            candidates = existing_servings_by_food.get(target_food_id, [])
+            match = next(
+                (
+                    s for s in candidates
+                    if s.serving_value == row["serving_value"]
+                    and s.serving_unit == row["serving_unit"]
+                    and s.serving_unit_kind == row["serving_unit_kind"]
+                ),
+                None,
+            )
+            if match is None and row["is_primary"]:
+                match = next((s for s in candidates if s.is_primary), None)
+            if match is not None:
+                reused_servings[row_id] = match.id
             del servings[row_id]
+
+    for ingredient_row in rows[Ingredient.__tablename__].values():
+        serving_ref = ingredient_row.get("food_serving_id")
+        if serving_ref in skipped_servings and serving_ref not in reused_servings:
+            ingredient_row["food_serving_id"] = None
+
     for table_name in (FoodServing.__tablename__, Recipe.__tablename__, DailyLogItem.__tablename__):
         skipped_nutrition.difference_update(row["nutrition_id"] for row in rows[table_name].values())
     for nutrition_id in skipped_nutrition:
@@ -174,7 +221,7 @@ def _prepare_additive_import(
             day = (destinations[row["user_id"]], row["date"])
             ordinal = last_by_day.get(day, -1) + 1
             row["ordinal"] = last_by_day[day] = ordinal
-    return reused_foods
+    return reused_foods, reused_servings
 
 
 def _delete_destination_data(targets: list[int], recipe: Table) -> None:
@@ -197,14 +244,16 @@ def _delete_destination_data(targets: list[int], recipe: Table) -> None:
 
 def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: bool = False) -> int:
     """Import app data into existing accounts in the caller's transaction."""
+    if not isinstance(payload, dict):
+        raise TransferError("Not a supported TrackEats data file")
+    data = cast(dict[str, Any], payload)
     if (
-        not isinstance(payload, dict)
-        or payload.get("format") != FORMAT_NAME
-        or type(payload.get("version")) is not int
-        or payload["version"] != FORMAT_VERSION
+        data.get("format") != FORMAT_NAME
+        or type(data.get("version")) is not int
+        or data["version"] != FORMAT_VERSION
     ):
         raise TransferError("Not a supported TrackEats data file")
-    source_users = _section(payload, USER_TABLE, USER_FIELDS)
+    source_users = _section(data, USER_TABLE, USER_FIELDS)
     if not source_users:
         raise TransferError("This file contains no accounts")
     if own_only and (user_id is None or len(source_users) != 1):
@@ -242,7 +291,7 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
     # point into another account or fall back to a live row with the same ID.
     rows_by_table: dict[str, dict[int, dict[str, Any]]] = {}
     for table in TABLES:
-        rows = _section(payload, table, tuple(table.c.keys()))
+        rows = _section(data, table, tuple(table.c.keys()))
         if any(row["user_id"] not in source_users for row in rows.values()):
             raise TransferError(f"Unknown account in the {table.name} section")
         rows_by_table[table.name] = {key: row for key, row in rows.items() if row["user_id"] in destinations}
@@ -254,10 +303,12 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
                     if target is None or target["user_id"] != row["user_id"]:
                         raise TransferError(f"Missing or out-of-account reference in {table.name}.{key}")
 
-    recipe = cast(Table, Recipe.__table__)
+    recipe = _table(Recipe)
     new_ids: dict[str, dict[int, int]] = {name: {} for name in REFERENCED_TABLES}
     if additive:
-        new_ids[Food.__tablename__] = _prepare_additive_import(rows_by_table, destinations)
+        new_ids[Food.__tablename__], new_ids[FoodServing.__tablename__] = _prepare_additive_import(
+            rows_by_table, destinations
+        )
     else:
         _delete_destination_data(targets, recipe)
 
@@ -277,7 +328,7 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
                 record[key] = new_ids[target_table][ref] if ref is not None else None
             if table.name in new_ids:
                 result = db.session.execute(table.insert().values(record))
-                record_id = result.inserted_primary_key[0]
+                record_id = cast(int, cast(Any, result).inserted_primary_key[0])
                 new_ids[table.name][old_id] = record_id
                 if parent_id is not None:
                     parents.append((record_id, parent_id))

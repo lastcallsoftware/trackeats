@@ -11,6 +11,8 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { IDailyLogItem } from '@/types/dailylog'
+import { useFoods } from '@/hooks/useFoods'
+import { formatServingLabel } from '@/utils/servingSizes'
 
 type MutationState = {
   mutate: (data: any) => void
@@ -40,7 +42,13 @@ export function EditDailyLogEntrySheet({
 }: EditDailyLogEntrySheetProps): React.ReactElement {
   const insets = useSafeAreaInsets()
   const [servingsText, setServingsText] = useState('')
+  const [selectedFoodServingId, setSelectedFoodServingId] = useState<number | null>(null)
   const servingStep = 0.5
+  const { data: allFoods = [] } = useFoods()
+  const selectedFood = entry?.food_id != null
+    ? allFoods.find((f) => f.id === entry.food_id)
+    : undefined
+  const selectedFoodAlternatives = selectedFood?.nutrition_alternatives ?? []
 
   const formatServings = (value: number): string => {
     const rounded = Math.round(value * 100) / 100
@@ -64,8 +72,17 @@ export function EditDailyLogEntrySheet({
   useEffect(() => {
     if (entry) {
       setServingsText(String(entry.servings))
+      if (entry.food_id != null && selectedFood) {
+        const matchedAlt = selectedFood.nutrition_alternatives?.find(
+          (a) => a.nutrition?.serving_size_description === entry.nutrition?.serving_size_description
+        )
+        const primaryAlt = selectedFood.nutrition_alternatives?.find((a) => a.is_primary)
+        setSelectedFoodServingId(matchedAlt?.id ?? primaryAlt?.id ?? null)
+      } else {
+        setSelectedFoodServingId(null)
+      }
     }
-  }, [entry, visible])
+  }, [entry, visible, selectedFood])
 
   const handleSubmit = () => {
     if (!entry) return
@@ -79,12 +96,16 @@ export function EditDailyLogEntrySheet({
     editEntry.mutate({
       id: entry.id,
       servings,
+      ...(entry.food_id != null && selectedFoodServingId != null
+        ? { food_serving_id: selectedFoodServingId }
+        : {}),
     })
   }
 
   useEffect(() => {
     if (editEntry.isSuccess) {
       setServingsText('')
+      setSelectedFoodServingId(null)
       onClose()
     }
   }, [editEntry.isSuccess, onClose])
@@ -113,6 +134,29 @@ export function EditDailyLogEntrySheet({
               <Text style={styles.labelText}>{label}</Text>
             </View>
           </View>
+
+          {selectedFood && selectedFoodAlternatives.length > 1 && (
+            <View style={styles.section}>
+              <Text style={styles.sectionLabel}>Serving Size</Text>
+              <View style={styles.servingOptionsList}>
+                {selectedFoodAlternatives.map((alt) => {
+                  const isSelected = alt.id != null && alt.id === selectedFoodServingId
+                  return (
+                    <TouchableOpacity
+                      key={alt.id ?? `${alt.serving_value}-${alt.serving_unit}`}
+                      style={[styles.servingOption, isSelected && styles.servingOptionActive]}
+                      onPress={() => setSelectedFoodServingId(alt.id ?? null)}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={[styles.servingOptionText, isSelected && styles.servingOptionTextActive]}>
+                        {formatServingLabel(alt)}
+                      </Text>
+                    </TouchableOpacity>
+                  )
+                })}
+              </View>
+            </View>
+          )}
 
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>Servings</Text>
@@ -173,7 +217,30 @@ const styles = StyleSheet.create({
     color: '#333',
   },
   section: {
-    paddingHorizontal: 16,
+    paddiOptionsList: {
+    gap: 8,
+  },
+  servingOption: {
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#fff',
+  },
+  servingOptionActive: {
+    borderColor: '#007AFF',
+    backgroundColor: '#eef6ff',
+  },
+  servingOptionText: {
+    fontSize: 14,
+    color: '#333',
+  },
+  servingOptionTextActive: {
+    color: '#007AFF',
+    fontWeight: '600',
+  },
+  servingngHorizontal: 16,
     paddingVertical: 16,
     borderBottomWidth: 1,
     borderBottomColor: '#f0f0f0',

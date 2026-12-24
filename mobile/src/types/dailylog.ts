@@ -18,6 +18,7 @@ export type IDailyLogItem = {
 export type DailyLogItemAddRequest = {
   date: string // YYYY-MM-DD format
   food_id?: number
+  food_serving_id?: number | null
   recipe_id?: number
   servings: number // Must be > 0
   notes?: string
@@ -30,6 +31,7 @@ export type DailyLogItemAddRequest = {
 export type DailyLogItemUpdateRequest = {
   recipe_id?: number
   food_id?: number
+  food_serving_id?: number | null
   servings: number
   date?: string
   notes?: string
