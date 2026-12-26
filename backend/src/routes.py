@@ -13,7 +13,7 @@ from flask_jwt_extended import (
 )
 from pydantic import ValidationError
 from sendmail import Sendmail
-from models import db, User, Preferences, UserStatus, Food, Recipe, Ingredient, DailyLogItem, Nutrition
+from models import db, User, Preferences, UserStatus, Food, FoodGroup, Recipe, Ingredient, DailyLogItem, Nutrition
 from schemas import (
     RegistrationRequest, ResendConfirmationRequest, LoginRequest, SocialLoginRequest, SocialIdentityClaims,
     ContactRequest,
@@ -541,18 +541,30 @@ def _export_snapshot(*, admin: bool) -> tuple[Response, int]:
     return response, 200
 
 
-def _import_snapshot(*, admin: bool) -> tuple[Response, int]:
+def _import_snapshot(*, admin: bool, catalog: bool = False) -> tuple[Response, int]:
     if not request.is_json:
-        return jsonify({"msg": "Upload a TrackEats JSON data file"}), 415
+        description = "catalog" if catalog else "TrackEats"
+        return jsonify({"msg": f"Upload a {description} JSON data file"}), 415
     request.max_content_length = MAX_DATA_FILE_BYTES
     try:
         mode = request.args.get("mode", "replace")
         if mode not in {"add", "replace"}:
             raise TransferError("Import mode must be add or replace")
         payload = request.get_json()
+        if catalog:
+            if set(request.args) - {"mode"} or any(len(values) != 1 for _, values in request.args.lists()):
+                raise TransferError("Invalid or repeated data transfer parameter")
+            if not isinstance(payload, dict) or payload.get("scope") != "catalog":
+                raise TransferError("Upload a catalog data file")
+        elif isinstance(payload, dict) and "scope" in payload:
+            raise TransferError("Use the matching import tool for this data file")
         with db.session.begin():
-            user_id = _transfer_target(admin, importing=True)
-            count = import_data(payload, user_id, own_only=not admin, additive=mode == "add")
+            if catalog:
+                user_id = _get_catalog_user_id()
+                count = import_data(payload, user_id, own_only=True, additive=mode == "add")
+            else:
+                user_id = _transfer_target(admin, importing=True)
+                count = import_data(payload, user_id, own_only=not admin, additive=mode == "add")
     except RequestEntityTooLarge:
         return jsonify({"msg": "The data file exceeds 64 MiB"}), 413
     except (BadRequest, RecursionError):
@@ -565,6 +577,8 @@ def _import_snapshot(*, admin: bool) -> tuple[Response, int]:
         logging.warning("Data import could not complete because the database operation failed")
         return jsonify({"msg": "The database could not complete the import. Try again."}), 503
 
+    if catalog:
+        return jsonify({"msg": "Catalog imported"}), 200
     return jsonify({"msg": "Data imported", "users_restored": count}), 200
 
 
@@ -594,6 +608,35 @@ def db_export():
 @log_route
 def db_import():
     return _import_snapshot(admin=True)
+
+
+@bp.route("/api/catalog/food/export", methods=["GET"])
+@admin_required
+@log_route
+def export_catalog_foods():
+    """Export the shared catalog in the standard TrackEats snapshot format."""
+    try:
+        with db.session.begin():
+            payload = export_data(_get_catalog_user_id())
+            if not payload["user"]:
+                return jsonify({"msg": "Catalog account not found"}), 404
+    except Exception as e:
+        msg = f"Catalog foods could not be exported: {str(e)}"
+        logging.error(msg)
+        return jsonify({"msg": msg}), 500
+
+    payload["scope"] = "catalog"
+    response = jsonify(payload)
+    response.headers["Content-Disposition"] = 'attachment; filename="trackeats-catalog.json"'
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200
+
+
+@bp.route("/api/catalog/food/import", methods=["POST"])
+@admin_required
+@log_route
+def import_catalog_foods():
+    return _import_snapshot(admin=True, catalog=True)
 
 
 ##############################
@@ -1313,8 +1356,12 @@ def _delete_user_account(user_dao: User) -> None:
 @log_route
 def delete_user():
     """
-    DELETE SELF - Delete the User's own account and ALL THEIR DATA
+    DELETE SELF - Delete a non-admin user's own account and all their data.
     """
+    roles = _roles_from_claims(cast(dict[str, Any], get_jwt()))
+    if Data.ROLE_ADMIN in roles:
+        return jsonify({"msg": "Admins may not delete their own account"}), 403
+
     try:
         with db.session.begin():
             # Get the user_id for the user identified by the token
@@ -1344,7 +1391,7 @@ def delete_user():
 @log_route
 def admin_delete_user(username: str):
     """
-    DELETE USER (Admin only) - Delete any user account and ALL THEIR DATA by username.
+    DELETE USER (Admin only) - Delete another user's account and all their data by username.
     The same protected usernames prohibited from self-deletion apply here.
     """
     try:
@@ -1353,6 +1400,9 @@ def admin_delete_user(username: str):
             if not user_dao:
                 raise ValueError(f"Could not retrieve user record for username '{username}'")
             user_id = user_dao.id
+
+            if user_id == _get_request_user_id():
+                return jsonify({"msg": "Admins may not delete their own account"}), 403
 
             if user_id in (Data.GUEST_USER_ID, Data.ADMIN_USER_ID, Data.TEST_USER_ID):
                 raise ValueError(f"The account '{username}' may not be deleted.")
@@ -1625,17 +1675,24 @@ def get_catalog_foods():
     """
     try:
         query = str(request.args.get("query", "")).strip()
+        group_name = str(request.args.get("group", "")).strip()
         page_number = int(request.args.get("pageNumber", 1))
         page_size = int(request.args.get("pageSize", 25))
         if page_number < 1:
             raise ValueError("pageNumber must be >= 1")
         if page_size < 1 or page_size > 200:
             raise ValueError("pageSize must be between 1 and 200")
+        try:
+            food_group = FoodGroup[group_name] if group_name else None
+        except KeyError:
+            raise ValueError("group must be a valid food group") from None
 
         with db.session.begin():
             catalog_user_id = _get_catalog_user_id()
 
             base_query = db.select(Food).where(Food.user_id == catalog_user_id)
+            if food_group is not None:
+                base_query = base_query.where(Food.group == food_group)
             if query:
                 like_value = f"%{query}%"
                 base_query = base_query.where(

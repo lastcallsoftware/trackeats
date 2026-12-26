@@ -102,6 +102,76 @@ def _export(app: Flask, path: str = "/api/data/export", **kwargs: Any) -> dict[s
     return response.get_json()
 
 
+def _prepare_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog_user_id = 50
+    monkeypatch.setattr(routes, "_get_catalog_user_id", lambda: catalog_user_id)
+    db = models.db
+    db.session.execute(db.insert(models.User).values(
+        id=catalog_user_id, username="catalog", status=models.UserStatus.confirmed, created_at=STAMP,
+        seed_requested=False, seed_version=1,
+    ))
+    db.session.execute(db.insert(models.Nutrition).values(
+        id=900, user_id=catalog_user_id, serving_size_description="Serving", calories=Decimal("50.00"),
+    ))
+    db.session.execute(db.insert(models.Food).values(
+        id=500, user_id=catalog_user_id, group=models.FoodGroup.dairy, name="Catalog food",
+        vendor="Catalog", servings=1, starter_food=False, source="USDA", fdc_id=123,
+    ))
+    db.session.execute(db.insert(models.FoodServing).values(
+        user_id=catalog_user_id, food_id=500, nutrition_id=900, serving_value=1,
+        serving_unit="serving", serving_unit_kind="solid", ordinal=0, is_primary=True,
+    ))
+    db.session.commit()
+
+
+def test_admin_can_export_and_import_catalog_snapshot(transfer_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    _prepare_catalog(monkeypatch)
+    client = transfer_app.test_client()
+    headers = _headers(ADMIN, "admin")
+
+    backup = _export(transfer_app, "/api/catalog/food/export", user_id=ADMIN, role="admin")
+    assert backup["scope"] == "catalog"
+    assert backup["format"] == "trackeats-data"
+    assert {user["id"] for user in backup["user"]} == {50}
+    assert {food["id"] for food in backup["food"]} == {500}
+
+    backup["food"][0]["name"] = "Updated catalog food"
+    additive = client.post("/api/catalog/food/import?mode=add", headers=headers, json=backup)
+    assert additive.status_code == 200, additive.get_json()
+    food = models.db.session.scalar(models.db.select(models.Food).where(models.Food.user_id == 50))
+    assert food is not None
+    assert food.name == "Catalog food"
+
+    replacement = client.post("/api/catalog/food/import?mode=replace", headers=headers, json=backup)
+    assert replacement.status_code == 200, replacement.get_json()
+    food = models.db.session.scalar(models.db.select(models.Food).where(models.Food.user_id == 50))
+    assert food is not None
+    assert food.name == "Updated catalog food"
+
+
+def test_catalog_transfer_requires_admin_and_catalog_snapshot_scope(
+    transfer_app: Flask, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _prepare_catalog(monkeypatch)
+    client = transfer_app.test_client()
+    assert client.get("/api/catalog/food/export", headers=_headers()).status_code == 403
+    assert client.post("/api/catalog/food/import", headers=_headers(), json={}).status_code == 403
+
+    backup = _export(transfer_app, user_id=ADMIN, role="admin")
+    response = client.post(
+        "/api/catalog/food/import", headers=_headers(ADMIN, "admin"), json=backup,
+    )
+    assert response.status_code == 422
+
+    catalog_backup = _export(
+        transfer_app, "/api/catalog/food/export", user_id=ADMIN, role="admin",
+    )
+    response = client.post(
+        "/api/db/import", headers=_headers(ADMIN, "admin"), json=catalog_backup,
+    )
+    assert response.status_code == 422
+
+
 def test_personal_round_trip_preserves_all_tables_and_links(transfer_app: Flask) -> None:
     client = transfer_app.test_client()
     backup = _export(transfer_app)

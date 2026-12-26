@@ -298,9 +298,13 @@ function App() {
                                         <MenuItem onClick={() => { handleOptionsClose(); navigate('/change_password'); }}>Change password</MenuItem>
                                     ) : null}
                                     <MenuItem onClick={handleRecalculateRecipes} disabled={!canWrite || isRecalculatingRecipes}>Recalculate recipes</MenuItem>
-                                    <MenuItem onClick={() => openTransfer('export')}>Export my data</MenuItem>
-                                    <MenuItem onClick={() => openTransfer('import')} disabled={!canWrite}>Import my data</MenuItem>
-                                    <MenuItem onClick={handleDeleteAccountClick} disabled={!canWrite}>Delete my account</MenuItem>
+                                    {!isAdmin ? (
+                                        <>
+                                            <MenuItem onClick={() => openTransfer('export')}>Export my data</MenuItem>
+                                            <MenuItem onClick={() => openTransfer('import')} disabled={!canWrite}>Import my data</MenuItem>
+                                            <MenuItem onClick={handleDeleteAccountClick} disabled={!canWrite}>Delete my account</MenuItem>
+                                        </>
+                                    ) : null}
                                 </Menu>
                                 <Dialog
                                     open={confirmOpen}

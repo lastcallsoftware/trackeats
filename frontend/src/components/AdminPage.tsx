@@ -154,7 +154,7 @@ function statusColor(status: string): 'success' | 'warning' | 'error' | 'default
 // ── Component ─────────────────────────────────────────────────────────────────
 
 function AdminPage() {
-    const { refreshFoods } = useData();
+    const { refreshFoods, username } = useData();
     const [users, setUsers]           = useState<UserRecord[]>([]);
     const [loading, setLoading]       = useState(true);
     const [error, setError]           = useState<string | null>(null);
@@ -164,6 +164,7 @@ function AdminPage() {
     const [deleting, setDeleting]     = useState(false);
     const [flashMsg, setFlashMsg]     = useState<string | null>(null);
     const [transferMode, setTransferMode] = useState<TransferMode | null>(null);
+    const [catalogTransferMode, setCatalogTransferMode] = useState<TransferMode | null>(null);
     const [fdcQuery, setFdcQuery] = useState('');
     const [fdcPageSize, setFdcPageSize] = useState(25);
     const [fdcDataType, setFdcDataType] = useState<FdcDataTypeFilter>('both');
@@ -450,9 +451,22 @@ function AdminPage() {
                 <Button variant="outlined" onClick={() => setTransferMode('import')} disabled={loading}>
                     Import user data
                 </Button>
+                <Button variant="outlined" onClick={() => setCatalogTransferMode('export')} disabled={loading}>
+                    Export catalog foods
+                </Button>
+                <Button variant="outlined" onClick={() => setCatalogTransferMode('import')} disabled={loading}>
+                    Import catalog foods
+                </Button>
             </Stack>
             {transferMode && (
                 <DataTransferDialog mode={transferMode} users={sorted} onClose={() => setTransferMode(null)} />
+            )}
+            {catalogTransferMode && (
+                <DataTransferDialog
+                    mode={catalogTransferMode}
+                    scope="catalog"
+                    onClose={() => setCatalogTransferMode(null)}
+                />
             )}
 
             {loading ? (
@@ -497,13 +511,14 @@ function AdminPage() {
                                         <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatDate(user.confirmation_email_sent_at)}</TableCell>
                                         <TableCell sx={{ whiteSpace: 'nowrap' }}>{user.seeded_at ? formatDate(user.seeded_at) : '—'}</TableCell>
                                         <TableCell align="center">
-                                            <Tooltip title={`Delete ${user.username}`}>
+                                            <Tooltip title={user.username === username ? 'You cannot delete your own account' : `Delete ${user.username}`}>
                                                 <span>
                                                     <IconButton
                                                         size="small"
                                                         color="error"
                                                         onClick={() => handleDeleteClick(user)}
-                                                        aria-label={`Delete ${user.username}`}
+                                                        disabled={user.username === username}
+                                                        aria-label={user.username === username ? 'You cannot delete your own account' : `Delete ${user.username}`}
                                                     >
                                                         <MdDeleteForever size={20} />
                                                     </IconButton>

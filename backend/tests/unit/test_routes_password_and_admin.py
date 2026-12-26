@@ -425,6 +425,7 @@ def test_delete_user_admin_happy_path(bare_flask_app: Flask, monkeypatch: pytest
 
     user_dao = SimpleNamespace(id=42, username="alice")
     monkeypatch.setattr(routes, "get_jwt_identity", lambda: "alice@example.com")
+    monkeypatch.setattr(routes, "_get_request_user_id", lambda: 7)
 
     def _get_by_email(email: str) -> SimpleNamespace:
         _ = email

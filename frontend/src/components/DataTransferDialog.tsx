@@ -18,6 +18,7 @@ type Props = {
     mode: TransferMode;
     onClose: () => void;
     users?: ReadonlyArray<{ id: number; username: string | null }>;
+    scope?: 'catalog';
 };
 
 type SavePicker = (options: {
@@ -88,7 +89,7 @@ async function saveData(endpoint: string, userId: string, filename: string) {
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-export default function DataTransferDialog({ mode, onClose, users }: Props) {
+export default function DataTransferDialog({ mode, onClose, users, scope }: Props) {
     const [userId, setUserId] = useState('');
     const [additive, setAdditive] = useState(false);
     const [file, setFile] = useState<File | null>(null);
@@ -97,14 +98,21 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
     const [success, setSuccess] = useState('');
     const fileInput = useRef<HTMLInputElement>(null);
     const importing = mode === 'import';
-    const admin = users !== undefined;
+    const catalog = scope === 'catalog';
+    const admin = users !== undefined || catalog;
     const confirming = importing && file !== null && !success;
     const replacing = confirming && !additive;
     const importScope = admin
-        ? (userId ? `${users.find(user => String(user.id) === userId)?.username || 'Account'} (#${userId})` : 'every account in this file')
+        ? catalog
+            ? 'the shared food catalog'
+            : (userId ? `${users?.find(user => String(user.id) === userId)?.username || 'Account'} (#${userId})` : 'every account in this file')
         : 'your account';
-    const endpoint = `${admin ? '/api/db' : '/api/data'}/${mode}`;
-    const filename = `trackeats-${admin ? (userId ? `user-${userId}` : 'all-users') : 'my-data'}.json`;
+    const endpoint = catalog
+        ? `/api/catalog/food/${mode}`
+        : `${admin ? '/api/db' : '/api/data'}/${mode}`;
+    const filename = catalog
+        ? 'trackeats-catalog.json'
+        : `trackeats-${admin ? (userId ? `user-${userId}` : 'all-users') : 'my-data'}.json`;
 
     const close = () => {
         if (busy) return;
@@ -126,7 +134,7 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
         setError('');
         try {
             if (importing && file) {
-                const response = await axios.post<{ users_restored: number }>(endpoint, file, {
+                const response = await axios.post<{ users_restored?: number }>(endpoint, file, {
                     params: {
                         user_id: userId || undefined,
                         mode: additive ? 'add' : 'replace',
@@ -135,7 +143,11 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                     timeout: 120_000,
                 });
                 const count = response.data.users_restored;
-                setSuccess(admin ? `Data imported for ${count} ${count === 1 ? 'account' : 'accounts'}.` : 'Your data was imported.');
+                setSuccess(catalog
+                    ? 'Catalog foods imported successfully.'
+                    : admin
+                        ? `Data imported for ${count} ${count === 1 ? 'account' : 'accounts'}.`
+                        : 'Your data was imported.');
             } else {
                 await saveData(endpoint, userId, filename);
                 setSuccess('Export ready. Check your chosen file or browser downloads.');
@@ -155,8 +167,9 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
             aria-describedby={confirming ? 'data-transfer-warning' : undefined}
             slotProps={{ paper: { role: replacing ? 'alertdialog' : 'dialog' } }}>
             <DialogTitle id="data-transfer-title">
-                {replacing ? 'Permanently replace existing data?' :
-                    confirming ? 'Add to existing data?' : `${importing ? 'Import' : 'Export'} ${admin ? 'user data' : 'my data'}`}
+                {replacing ? (catalog ? 'Permanently replace catalog?' : 'Permanently replace existing data?') :
+                    confirming ? (catalog ? 'Add to existing catalog?' : 'Add to existing data?') :
+                        `${importing ? 'Import' : 'Export'} ${catalog ? 'catalog foods' : admin ? 'user data' : 'my data'}`}
             </DialogTitle>
             <DialogContent>
                 <Stack spacing={2} sx={{ pt: 1 }}>
@@ -168,16 +181,24 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                                         <Typography id="data-transfer-warning" variant="body2">
                                             {replacing ? (
                                                 <>
-                                                    <strong>This cannot be undone.</strong> Importing will delete all existing app
-                                                    data for <strong>{importScope}</strong> and replace it with the contents of this
+                                                    <strong>This cannot be undone.</strong> Importing will delete all existing
+                                                    {catalog ? ' catalog food data in ' : ' app data for '}
+                                                    <strong>{importScope}</strong> and replace it with the contents of this
                                                     file. Any changes made since the backup will be lost.
                                                 </>
                                             ) : (
-                                                <>
-                                                    Existing data for <strong>{importScope}</strong> will stay in place.
-                                                    Matched USDA foods and existing preferences will be kept as-is.
-                                                    Other records may be duplicated if you import them again.
-                                                </>
+                                                catalog ? (
+                                                    <>
+                                                        Existing foods in <strong>{importScope}</strong> will stay in place.
+                                                        Matching USDA foods are kept as-is; other foods may be duplicated if you import them again.
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        Existing data for <strong>{importScope}</strong> will stay in place.
+                                                        Matched USDA foods and existing preferences will be kept as-is.
+                                                        Other records may be duplicated if you import them again.
+                                                    </>
+                                                )
                                             )}
                                         </Typography>
                                     </Alert>
@@ -186,7 +207,7 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                                     </Typography>
                                 </>
                             )}
-                            {!confirming && users && (
+                            {!confirming && users && !catalog && (
                                 <TextField select label={importing ? 'Destination' : 'Account'} value={userId} disabled={busy}
                                     onChange={(event) => {
                                         setUserId(event.target.value);
@@ -203,7 +224,9 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                             {!confirming && (importing ? (
                                 <>
                                     <DialogContentText>
-                                        {!admin
+                                        {catalog
+                                            ? 'Import a catalog JSON file into the shared food catalog.'
+                                            : !admin
                                             ? 'Import a single-account backup into your account. The backup can come from another user or server.'
                                             : userId
                                                 ? 'Import a single-account backup into the selected destination, or restore its matching account from a multi-account backup.'
@@ -215,8 +238,8 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                                             setAdditive(event.target.value === 'add');
                                             setError('');
                                         }}>
-                                        <MenuItem value="replace">Replace existing data</MenuItem>
-                                        <MenuItem value="add">Add to existing data</MenuItem>
+                                        <MenuItem value="replace">{catalog ? 'Replace catalog' : 'Replace existing data'}</MenuItem>
+                                        <MenuItem value="add">{catalog ? 'Add to existing catalog' : 'Add to existing data'}</MenuItem>
                                     </TextField>
                                     <Button variant="outlined" disabled={busy} onClick={() => fileInput.current?.click()}>
                                         Choose JSON file
@@ -233,7 +256,9 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                                 </>
                             ) : (
                                 <DialogContentText>
-                                    Save all app data in one JSON file. If your browser doesn't open a save dialog,
+                                    {catalog
+                                        ? 'Save the shared catalog foods in a standard TrackEats JSON export file.'
+                                        : 'Save all app data in one JSON file.'} If your browser doesn't open a save dialog,
                                     it uses your download settings.
                                 </DialogContentText>
                             ))}
@@ -254,7 +279,9 @@ export default function DataTransferDialog({ mode, onClose, users }: Props) {
                 {!success && (!importing || confirming) && (
                     <Button variant="contained" color={replacing ? 'error' : 'primary'} onClick={transfer}
                         loading={busy}>
-                        {replacing ? 'Delete data and import' : importing ? 'Add data' : 'Save JSON'}
+                        {replacing
+                            ? catalog ? 'Delete catalog and import' : 'Delete data and import'
+                            : importing ? catalog ? 'Add to catalog' : 'Add data' : 'Save JSON'}
                     </Button>
                 )}
             </DialogActions>

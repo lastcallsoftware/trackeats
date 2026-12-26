@@ -261,7 +261,7 @@ export type DataContextType = {
     updateFood: (food: IFood) => Promise<void>;
     deleteFood: (food_id: number) => Promise<void>;
     setStarterFoods: (foodIds: number[], starterFood: boolean) => Promise<boolean>;
-    getCatalogFoods: (query: string, pageNumber: number, pageSize: number) => Promise<CatalogFoodsResponse | null>;
+    getCatalogFoods: (query: string, group: string, pageNumber: number, pageSize: number) => Promise<CatalogFoodsResponse | null>;
     copyCatalogFoods: (foodIds: number[]) => Promise<CatalogCopyResponse | null>;
     addRecipe: (recipe: IRecipe, ingredients: IIngredient[]) => Promise<number|undefined>;
     updateRecipe: (recipe: IRecipe, ingredients: IIngredient[]) => Promise<void>;
@@ -579,11 +579,12 @@ export const DataProvider: React.FC<{children: React.ReactNode}> = ({children}) 
         }
     }
 
-    const getCatalogFoods = useCallback(async (query: string, pageNumber: number, pageSize: number): Promise<CatalogFoodsResponse | null> => {
+    const getCatalogFoods = useCallback(async (query: string, group: string, pageNumber: number, pageSize: number): Promise<CatalogFoodsResponse | null> => {
         try {
             const response = await axios.get<CatalogFoodsResponse>("/api/catalog/food", {
                 params: {
                     query,
+                    group,
                     pageNumber,
                     pageSize,
                 },

@@ -22,6 +22,8 @@ import FoodsTable from "./FoodsTable";
 import { NutritionLabel } from "./NutritionLabel";
 import MuiPagination from "@mui/material/Pagination";
 import DataPageLayout from './DataPageLayout';
+import MenuItem from '@mui/material/MenuItem';
+import { foodGroups } from './FoodGroups';
 
 const FoodsPage = () => {
     // -- State and navigation --
@@ -31,6 +33,7 @@ const FoodsPage = () => {
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
     const [catalogOpen, setCatalogOpen] = useState(false)
     const [catalogQuery, setCatalogQuery] = useState("")
+    const [catalogGroup, setCatalogGroup] = useState("")
     const [catalogPage, setCatalogPage] = useState(1)
     const [catalogTotal, setCatalogTotal] = useState(0)
     const [catalogPageSize] = useState(10)
@@ -103,8 +106,8 @@ const FoodsPage = () => {
         }
     }
 
-    const loadCatalogFoods = async (query: string, pageNumber: number) => {
-        const response = await getCatalogFoods(query, pageNumber, catalogPageSize)
+    const loadCatalogFoods = async (query: string, group: string, pageNumber: number) => {
+        const response = await getCatalogFoods(query, group, pageNumber, catalogPageSize)
         if (!response) {
             return
         }
@@ -116,9 +119,10 @@ const FoodsPage = () => {
         setCatalogOpen(true)
         setCatalogStatus(null)
         setCatalogQuery("")
+        setCatalogGroup("")
         setCatalogPage(1)
         setCatalogSelection(new Set())
-        await loadCatalogFoods("", 1)
+        await loadCatalogFoods("", "", 1)
     }
 
     const closeCatalogDialog = () => {
@@ -128,13 +132,13 @@ const FoodsPage = () => {
     const runCatalogSearch = async () => {
         setCatalogPage(1)
         setCatalogSelection(new Set())
-        await loadCatalogFoods(catalogQuery, 1)
+        await loadCatalogFoods(catalogQuery, catalogGroup, 1)
     }
 
     const handleCatalogPageChange = async (_event: React.ChangeEvent<unknown>, nextPage: number) => {
         setCatalogPage(nextPage)
         setCatalogSelection(new Set())
-        await loadCatalogFoods(catalogQuery, nextPage)
+        await loadCatalogFoods(catalogQuery, catalogGroup, nextPage)
     }
 
     const toggleCatalogSelection = (foodId: number) => {
@@ -163,7 +167,7 @@ const FoodsPage = () => {
 
         setCatalogStatus(`Added ${result.created_count}, skipped ${result.skipped_count}, failed ${result.failure_count}.`)
         setCatalogSelection(new Set())
-        await loadCatalogFoods(catalogQuery, catalogPage)
+        await loadCatalogFoods(catalogQuery, catalogGroup, catalogPage)
     }
 
     const cancelDelete = () => {
@@ -316,13 +320,25 @@ const FoodsPage = () => {
                     <Dialog open={catalogOpen} onClose={closeCatalogDialog} maxWidth="md" fullWidth>
                         <DialogTitle>Add Foods from Catalog</DialogTitle>
                         <DialogContent>
-                            <Stack direction="row" spacing={2} sx={{ mb: 2, mt: 1 }}>
+                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2, mt: 1 }}>
                                 <TextField
                                     label="Search catalog"
                                     value={catalogQuery}
                                     onChange={(e) => setCatalogQuery(e.target.value)}
                                     fullWidth
                                 />
+                                <TextField
+                                    select
+                                    label="Food Group"
+                                    value={catalogGroup}
+                                    onChange={(e) => setCatalogGroup(e.target.value)}
+                                    sx={{ minWidth: { sm: 220 } }}
+                                >
+                                    <MenuItem value="">All food groups</MenuItem>
+                                    {foodGroups.filter(group => group.value !== "").map(group => (
+                                        <MenuItem key={group.value} value={group.value}>{group.label}</MenuItem>
+                                    ))}
+                                </TextField>
                                 <Button variant="outlined" onClick={runCatalogSearch}>Search</Button>
                             </Stack>
                             {catalogStatus ? <Alert severity="info" sx={{ mb: 2 }}>{catalogStatus}</Alert> : null}

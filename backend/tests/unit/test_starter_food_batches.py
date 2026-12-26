@@ -55,6 +55,28 @@ def test_bulk_starter_update_and_retry(starter_app: Flask) -> None:
         models.db.session.commit()
 
 
+def test_catalog_foods_filter_by_group_before_pagination(starter_app: Flask) -> None:
+    models.db.session.execute(models.db.update(models.Food).where(models.Food.id.in_([10, 11])).values(
+        group=models.FoodGroup.dairy,
+    ))
+    models.db.session.commit()
+
+    response = starter_app.test_client().get(
+        "/api/catalog/food?group=dairy&pageNumber=2&pageSize=1",
+    )
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["total"] == 2
+    assert [food["id"] for food in payload["items"]] == [11]
+
+
+def test_catalog_foods_reject_invalid_group(starter_app: Flask) -> None:
+    response = starter_app.test_client().get("/api/catalog/food?group=not-a-food-group")
+
+    assert response.status_code == 400
+
+
 @pytest.mark.parametrize("invalid_id", [12, 999])
 def test_bulk_starter_rejects_non_catalog_ids_atomically(starter_app: Flask, invalid_id: int) -> None:
     response = starter_app.test_client().patch("/api/catalog/food/starter", json={

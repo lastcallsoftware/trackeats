@@ -17,7 +17,7 @@ def account_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
     models.db.init_app(app)
     app.register_blueprint(routes.bp)
     monkeypatch.setattr(routes, "verify_jwt_in_request", lambda: None)
-    monkeypatch.setattr(routes, "get_jwt", lambda: {"roles": ["admin"]})
+    monkeypatch.setattr(routes, "get_jwt", lambda: {"roles": ["user"]})
     monkeypatch.setattr(routes, "get_jwt_identity", lambda: "alice@example.com")
     monkeypatch.setattr(models.User, "get_by_email", staticmethod(lambda email: models.User.get("alice")))
 
@@ -77,10 +77,16 @@ def _seed_account(user_id: int, username: str, profile: str) -> None:
 
 @pytest.mark.parametrize("endpoint", ["/api/user", "/api/user/alice"])
 @pytest.mark.parametrize("profile", ["empty", "food", "full"])
-def test_delete_account_removes_owned_data_only(account_app: Flask, endpoint: str, profile: str) -> None:
+def test_delete_account_removes_owned_data_only(
+    account_app: Flask, monkeypatch: pytest.MonkeyPatch, endpoint: str, profile: str,
+) -> None:
     _seed_account(14, "alice", profile)
     _seed_account(42, "bob", "full")
     models.db.session.commit()
+    if endpoint == "/api/user/alice":
+        monkeypatch.setattr(routes, "get_jwt", lambda: {"roles": ["admin"]})
+        monkeypatch.setattr(routes, "get_jwt_identity", lambda: "bob@example.com")
+        monkeypatch.setattr(models.User, "get_id_by_email", staticmethod(lambda email: 42))
     tables = list(models.db.metadata.sorted_tables)
     before = {table.name: models.db.session.execute(models.db.select(table)).all() for table in tables}
     models.db.session.commit()
@@ -100,6 +106,10 @@ def test_delete_account_rolls_back_on_cleanup_failure(
 ) -> None:
     _seed_account(14, "alice", "full")
     models.db.session.commit()
+    if endpoint == "/api/user/alice":
+        monkeypatch.setattr(routes, "get_jwt", lambda: {"roles": ["admin"]})
+        monkeypatch.setattr(routes, "get_jwt_identity", lambda: "bob@example.com")
+        monkeypatch.setattr(models.User, "get_id_by_email", staticmethod(lambda email: 42))
     tables = list(models.db.metadata.sorted_tables)
     before = {table.name: models.db.session.execute(models.db.select(table)).all() for table in tables}
     models.db.session.commit()
@@ -114,3 +124,16 @@ def test_delete_account_rolls_back_on_cleanup_failure(
     assert "Simulated cleanup failure" in response.get_json()["msg"]
     for table in tables:
         assert models.db.session.execute(models.db.select(table)).all() == before[table.name]
+
+
+def test_admin_cannot_delete_their_own_account(account_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    _seed_account(14, "alice", "full")
+    models.db.session.commit()
+    monkeypatch.setattr(routes, "get_jwt", lambda: {"roles": ["admin"]})
+    monkeypatch.setattr(models.User, "get_id_by_email", staticmethod(lambda email: 14))
+
+    client = account_app.test_client()
+    assert client.delete("/api/user").status_code == 403
+    assert client.delete("/api/user/alice").status_code == 403
+    assert models.db.session.get(models.User, 14) is not None
+    assert models.db.session.get(models.Food, 14) is not None
