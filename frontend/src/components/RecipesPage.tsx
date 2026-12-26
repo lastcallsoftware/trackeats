@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { MdAddCircleOutline, MdEdit, MdRemoveCircleOutline, MdCallSplit } from "react-icons/md";
+import { MdAddCircleOutline, MdEdit, MdRemoveCircleOutline, MdCallSplit, MdMenuBook } from "react-icons/md";
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -15,6 +15,7 @@ import RecipesTable from "./RecipesTable";
 import { NutritionLabel } from "./NutritionLabel";
 import MuiPagination from "@mui/material/Pagination";
 import DataPageLayout from './DataPageLayout';
+import ShowRecipeDialog from "./ShowRecipeDialog";
 
 function RecipesPage() {
     // -- State and navigation --
@@ -22,7 +23,9 @@ function RecipesPage() {
     const [selectedRowId, setSelectedRowId] = useState<number|null>(null)
     const [filteredCount, setFilteredCount] = useState<number>(0)
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+    const [showRecipeOpen, setShowRecipeOpen] = useState(false)
     const { recipes, deleteRecipe, canWrite } = useData();
+    const selectedRecipe = recipes.find(recipe => recipe.id === selectedRowId);
 
     // -- Pagination management --
     // Read page from URL as 1-based, convert to 0-based for state
@@ -106,7 +109,7 @@ function RecipesPage() {
                 ) : null
             }
             controlBarRight={
-                <Stack direction="row" spacing={2} justifyContent="center">
+                <Stack direction="row" spacing={2} justifyContent="center" sx={{ flexWrap: 'wrap' }}>
                     <Button
                         variant="contained"
                         color="success"
@@ -116,6 +119,19 @@ function RecipesPage() {
                         disabled={!canWrite}
                     >
                         Add
+                    </Button>
+                    <Button
+                        variant="contained"
+                        startIcon={<MdMenuBook />}
+                        onClick={() => setShowRecipeOpen(true)}
+                        title="Show selected recipe"
+                        disabled={!selectedRecipe}
+                        sx={{
+                            bgcolor: '#6A1B9A',
+                            '&:hover': { bgcolor: '#4A148C' },
+                        }}
+                    >
+                        Show Recipe
                     </Button>
                     <Button
                         variant="contained"
@@ -190,6 +206,11 @@ function RecipesPage() {
                             </Button>
                         </DialogActions>
                     </Dialog>
+                    <ShowRecipeDialog
+                        open={showRecipeOpen}
+                        recipe={selectedRecipe}
+                        onClose={() => setShowRecipeOpen(false)}
+                    />
                 </>
             }
             sidebar={(() => {
