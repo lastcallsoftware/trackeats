@@ -1499,6 +1499,22 @@ class Food(db.Model):
 ##############################
 # RECIPE
 ##############################
+class RecipeInstruction(db.Model):
+    """One ordered preparation step belonging to a user-owned recipe."""
+    __tablename__ = "recipe_instruction"
+    __table_args__ = (
+        db.UniqueConstraint("recipe_id", "ordinal", name="uq_recipe_instruction_ordinal"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    recipe_id: Mapped[int] = mapped_column(db.Integer, db.ForeignKey("recipe.id"), nullable=False)
+    ordinal: Mapped[int] = mapped_column(db.Integer, nullable=False)
+    text: Mapped[str] = mapped_column(db.String(2000), nullable=False)
+
+    recipe: Mapped["Recipe"] = relationship("Recipe", back_populates="instructions")
+
+
 class Recipe(db.Model):
     """
     Recipe represents a collection of Food and Recipe items that are combined to 
@@ -1513,6 +1529,13 @@ class Recipe(db.Model):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int | None] = mapped_column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    instructions: Mapped[list[RecipeInstruction]] = relationship(
+        "RecipeInstruction",
+        back_populates="recipe",
+        cascade="all, delete-orphan",
+        order_by="RecipeInstruction.ordinal",
+        lazy="selectin",
+    )
     cuisine: Mapped[str | None] = mapped_column(db.String(20), nullable=True)
     name: Mapped[str] = mapped_column(db.String(50), nullable=False)
     total_yield: Mapped[str] = mapped_column(db.String(50), nullable=False)
@@ -1552,6 +1575,22 @@ class Recipe(db.Model):
             self.nutrition = Nutrition(user_id)
         self.nutrition.from_schema(user_id, recipe_request.nutrition)
 
+    def set_instructions(self, user_id: int, instructions: list[str]) -> None:
+        if self.user_id != user_id:
+            raise ValueError("Recipe instructions must belong to the recipe owner")
+        if self.instructions:
+            self.instructions.clear()
+            db.session.flush()
+        self.instructions = [
+            RecipeInstruction(
+                user_id=user_id,
+                recipe_id=self.id,
+                ordinal=ordinal,
+                text=text,
+            )
+            for ordinal, text in enumerate(instructions)
+        ]
+
     def __str__(self):
         return str(vars(self))
 
@@ -1568,7 +1607,8 @@ class Recipe(db.Model):
             "nutrition_id": self.nutrition_id,
             "nutrition": self.nutrition.json(),
             "price": self.price,
-            "parent_recipe_id": self.parent_recipe_id
+            "parent_recipe_id": self.parent_recipe_id,
+            "instructions": [instruction.text for instruction in self.instructions],
             }
     
 
@@ -1611,6 +1651,7 @@ class Recipe(db.Model):
 
             db.session.add(new_recipe_dao)
             db.session.flush()
+            new_recipe_dao.set_instructions(user_id, recipe_request.instructions or [])
 
             # Persist child Ingredient records whenever they are provided.
             if recipe_request.ingredients:
@@ -1657,6 +1698,8 @@ class Recipe(db.Model):
 
             # Update the Recipe fields from the validated schema.
             recipe_dao.from_schema(user_id, recipe_request)
+            if recipe_request.instructions is not None:
+                recipe_dao.set_instructions(user_id, recipe_request.instructions)
 
             # Flush without committing to get any generated IDs
             db.session.flush()

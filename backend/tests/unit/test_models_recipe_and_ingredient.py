@@ -206,6 +206,45 @@ def test_recipe_json_includes_parent_recipe_id() -> None:
     assert recipe_dao.json()["parent_recipe_id"] == 42
 
 
+def test_recipe_instruction_steps_are_ordered_and_assigned_to_owner() -> None:
+    recipe_dao = models.Recipe(user_id=7, data=None)
+    recipe_dao.user_id = 7
+    recipe_dao.id = 42
+
+    recipe_dao.set_instructions(7, ["Heat the pan.", "Add the vegetables."])
+
+    assert [
+        (instruction.user_id, instruction.recipe_id, instruction.ordinal, instruction.text)
+        for instruction in recipe_dao.instructions
+    ] == [
+        (7, 42, 0, "Heat the pan."),
+        (7, 42, 1, "Add the vegetables."),
+    ]
+    with pytest.raises(ValueError, match="recipe owner"):
+        recipe_dao.set_instructions(8, ["Use another account"])
+
+
+def test_recipe_request_trims_and_validates_instruction_steps() -> None:
+    request = RecipeRequest(
+        name="Soup",
+        total_yield="2 bowls",
+        servings=2.0,
+        nutrition=NutritionRequest(serving_size_description="1 bowl"),
+        instructions=["  Boil water.  "],
+    )
+
+    assert request.instructions == ["Boil water."]
+
+    with pytest.raises(ValueError, match="cannot be empty"):
+        RecipeRequest(
+            name="Soup",
+            total_yield="2 bowls",
+            servings=2.0,
+            nutrition=NutritionRequest(serving_size_description="1 bowl"),
+            instructions=[" "],
+        )
+
+
 def test_recipe_from_schema_defaults_parent_recipe_id_to_none() -> None:
     request = RecipeRequest(
         cuisine="Italian",

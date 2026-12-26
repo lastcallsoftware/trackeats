@@ -9,9 +9,12 @@ from typing import Any, cast
 from sqlalchemy import Column, Table, func, or_, types
 from sqlalchemy.sql import Select
 
-from models import DailyLogItem, Food, FoodServing, Ingredient, Nutrition, Preferences, Recipe, User, db
+from models import (
+    DailyLogItem, Food, FoodServing, Ingredient, Nutrition, Preferences,
+    Recipe, RecipeInstruction, User, db,
+)
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 FORMAT_NAME = "trackeats-data"
 
 
@@ -21,7 +24,7 @@ def _table(model: Any) -> Table:
 
 # Parents precede dependents for inserts; deletes use the reverse order.
 TABLES = tuple(_table(model) for model in (
-    Preferences, Nutrition, Food, Recipe, FoodServing, Ingredient, DailyLogItem,
+    Preferences, Nutrition, Food, Recipe, RecipeInstruction, FoodServing, Ingredient, DailyLogItem,
 ))
 USER_FIELDS = ("id", "username", "created_at", "seed_requested", "seed_version", "seeded_at")
 USER_TABLE = _table(User)
@@ -250,7 +253,7 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
     if (
         data.get("format") != FORMAT_NAME
         or type(data.get("version")) is not int
-        or data["version"] != FORMAT_VERSION
+        or data["version"] not in (1, FORMAT_VERSION)
     ):
         raise TransferError("Not a supported TrackEats data file")
     source_users = _section(data, USER_TABLE, USER_FIELDS)
@@ -291,7 +294,10 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
     # point into another account or fall back to a live row with the same ID.
     rows_by_table: dict[str, dict[int, dict[str, Any]]] = {}
     for table in TABLES:
-        rows = _section(data, table, tuple(table.c.keys()))
+        if data["version"] == 1 and table.name == RecipeInstruction.__tablename__:
+            rows = {}
+        else:
+            rows = _section(data, table, tuple(table.c.keys()))
         if any(row["user_id"] not in source_users for row in rows.values()):
             raise TransferError(f"Unknown account in the {table.name} section")
         rows_by_table[table.name] = {key: row for key, row in rows.items() if row["user_id"] in destinations}

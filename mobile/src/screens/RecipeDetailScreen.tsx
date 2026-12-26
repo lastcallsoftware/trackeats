@@ -236,6 +236,21 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
         />
       </View>
 
+      {(recipe.instructions ?? []).length > 0 ? (
+        <>
+          <View style={styles.divider} />
+          <View style={styles.instructionsSection}>
+            <Text style={styles.sectionTitle}>Instructions</Text>
+            {(recipe.instructions ?? []).map((instruction, index) => (
+              <View key={`${recipe.id}-instruction-${index}`} style={styles.instructionRow}>
+                <Text style={styles.instructionNumber}>{index + 1}.</Text>
+                <Text style={styles.instructionText}>{instruction}</Text>
+              </View>
+            ))}
+          </View>
+        </>
+      ) : null}
+
       {/* Ingredients composition */}
       {ingredientsLoading ? (
         <View style={styles.loadingSection}>
@@ -327,6 +342,33 @@ const styles = StyleSheet.create({
   },
   nutritionSection: {
     marginBottom: 8,
+  },
+  instructionsSection: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 8,
+  },
+  instructionRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 10,
+  },
+  instructionNumber: {
+    width: 28,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#333',
+  },
+  instructionText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#444',
   },
   divider: {
     borderBottomWidth: 1,

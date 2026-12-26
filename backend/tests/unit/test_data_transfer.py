@@ -78,6 +78,12 @@ def transfer_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
         db.session.execute(db.insert(models.Ingredient).values(
             user_id=MEMBER, recipe_id=54, recipe_ingredient_id=55, ordinal=7, servings=1,
         ))
+        db.session.execute(db.insert(models.RecipeInstruction).values(
+            user_id=MEMBER, recipe_id=55, ordinal=0, text="Bring to a boil.",
+        ))
+        db.session.execute(db.insert(models.RecipeInstruction).values(
+            user_id=MEMBER, recipe_id=55, ordinal=1, text="Simmer until tender.",
+        ))
         db.session.execute(db.insert(models.DailyLogItem).values(
             user_id=MEMBER, date=date(2026, 1, 2), food_id=MEMBER,
             nutrition_id=103, notes="Historical snapshot", ordinal=8, servings=4, price=1.25,
@@ -213,6 +219,11 @@ def test_personal_round_trip_preserves_all_tables_and_links(transfer_app: Flask)
     assert [nutrition[row["nutrition_id"]] for row in (primary, alternate)] == ["14.25", "28.50"]
     variation, base = restored["recipe"]
     assert variation["parent_recipe_id"] == base["id"]
+    instructions = sorted(restored["recipe_instruction"], key=lambda row: row["ordinal"])
+    assert [(row["user_id"], row["recipe_id"], row["text"]) for row in instructions] == [
+        (MEMBER, base["id"], "Bring to a boil."),
+        (MEMBER, base["id"], "Simmer until tender."),
+    ]
     assert nutrition[base["nutrition_id"]] == "82.00"
     food_ingredient, recipe_ingredient = restored["ingredient"]
     assert (food_ingredient["recipe_id"], food_ingredient["food_ingredient_id"]) == (base["id"], food["id"])
@@ -228,6 +239,29 @@ def test_personal_round_trip_preserves_all_tables_and_links(transfer_app: Flask)
     assert account.password_hash == "new-login-hash"
     assert account.status == models.UserStatus.banned
     assert account.oauth_id == "private-subject"
+
+
+def test_recipe_instruction_update_and_api_response_preserve_order(transfer_app: Flask) -> None:
+    with transfer_app.app_context():
+        recipe = models.Recipe.get(MEMBER, 55)
+        recipe.set_instructions(MEMBER, ["Updated first step.", "Updated second step."])
+        models.db.session.commit()
+
+        stored_steps = models.db.session.scalars(
+            models.db.select(models.RecipeInstruction)
+            .where(models.RecipeInstruction.user_id == MEMBER)
+            .where(models.RecipeInstruction.recipe_id == 55)
+            .order_by(models.RecipeInstruction.ordinal)
+        ).all()
+        assert [(step.user_id, step.ordinal, step.text) for step in stored_steps] == [
+            (MEMBER, 0, "Updated first step."),
+            (MEMBER, 1, "Updated second step."),
+        ]
+
+    response = transfer_app.test_client().get("/api/recipe/55", headers=_headers())
+
+    assert response.status_code == 200
+    assert response.get_json()["instructions"] == ["Updated first step.", "Updated second step."]
 
 
 def test_admin_can_export_and_restore_one_or_all_accounts(transfer_app: Flask) -> None:
@@ -382,6 +416,17 @@ def test_admin_can_add_data_to_a_selected_destination(transfer_app: Flask) -> No
     assert after["food"] == before["food"]
     assert after["daily_log_item"][0]["food_id"] == before["food"][0]["id"]
     assert _export(transfer_app) == backup
+
+
+def test_import_supports_legacy_version_one_without_recipe_instructions(transfer_app: Flask) -> None:
+    backup = _export(transfer_app)
+    backup["version"] = 1
+    del backup["recipe_instruction"]
+
+    response = transfer_app.test_client().post("/api/data/import", headers=_headers(), json=backup)
+
+    assert response.status_code == 200, response.get_json()
+    assert _export(transfer_app)["recipe_instruction"] == []
 
 
 @pytest.mark.parametrize("problem,status", [

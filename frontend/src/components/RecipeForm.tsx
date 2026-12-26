@@ -5,7 +5,7 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { IFood, IRecipe, IIngredient, INutrition } from "../contexts/DataProvider";
 import { useData, Recipe } from "@/utils/useData";
 import { useToast } from "@/contexts/useToast";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { cuisines } from "./Cuisines";
@@ -50,6 +50,7 @@ import { MdCallSplit } from "react-icons/md";
 const cloneRecipe = (source: IRecipe): IRecipe => ({
     ...source,
     nutrition: { ...source.nutrition },
+    instructions: [...source.instructions],
 });
 
 const emptyNutritionTotals = (): INutrition => ({
@@ -108,6 +109,9 @@ const recipeSchema = z.object({
     price_per_serving: z.coerce.number().optional(),
     price_per_calorie: z.coerce.number().min(0, "Must be 0 or greater").optional().default(0),
     parent_recipe_id: z.number().nullish(),  // set when this recipe is a variation of another
+    instructionSteps: z.array(z.object({
+        text: z.string().trim().min(1, "Step cannot be empty").max(2000, "Must be 2000 characters or fewer"),
+    })).max(100, "Must have 100 steps or fewer").default([]),
 });
 
 type RecipeFormInput = z.input<typeof recipeSchema>;
@@ -155,6 +159,13 @@ function RecipeForm() {
         }
         return new Recipe();
     }, [recipe, baseRecipe]);
+    const formDefaultValues = useMemo<RecipeFormInput>(() => {
+        const { instructions, ...recipeValues } = initialRecipe;
+        return {
+            ...recipeValues,
+            instructionSteps: instructions.map((text) => ({ text })),
+        };
+    }, [initialRecipe]);
     const {
         register,
         handleSubmit,
@@ -167,8 +178,14 @@ function RecipeForm() {
         mode: "onBlur",
         reValidateMode: "onChange",
         resolver: zodResolver(recipeSchema),
-        defaultValues: initialRecipe as RecipeFormInput,
+        defaultValues: formDefaultValues,
     });
+    const {
+        fields: instructionFields,
+        append: appendInstruction,
+        remove: removeInstruction,
+        move: moveInstruction,
+    } = useFieldArray({ control, name: "instructionSteps" });
     const recipeId = useWatch({ control, name: "id" }) as number | undefined;
     const recipeServings = Number((useWatch({ control, name: "servings" }) as number | undefined) ?? 0);
     const recipeNutrition =
@@ -193,8 +210,8 @@ function RecipeForm() {
     const [pendingNav, setPendingNav] = useState<string | null>(null)
 
     useEffect(() => {
-        reset(initialRecipe as RecipeFormInput);
-    }, [initialRecipe, reset]);
+        reset(formDefaultValues);
+    }, [formDefaultValues, reset]);
 
     const onSubmit = async (data: RecipeFormValues) => {
         if (!canWrite) {
@@ -202,8 +219,10 @@ function RecipeForm() {
             return
         }
 
+        const { instructionSteps, ...recipeData } = data;
         const recipeToSave = {
-            ...data,
+            ...recipeData,
+            instructions: instructionSteps.map((step) => step.text),
             nutrition: normalizeNutritionForApi(data.nutrition),
             price: totalRecipePrice,
         };
@@ -1074,6 +1093,70 @@ function RecipeForm() {
                                             excludeRecipeId={recipeId}
                                     />
                                 )}
+                            </Box>
+
+                            <Divider sx={{ my: 2 }} />
+                            <Box>
+                                <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                                    Instructions
+                                </Typography>
+                                <Stack spacing={1}>
+                                    {instructionFields.map((field, index) => (
+                                        <Stack
+                                            key={field.id}
+                                            direction={{ xs: 'column', sm: 'row' }}
+                                            spacing={1}
+                                            alignItems="flex-start"
+                                        >
+                                            <TextField
+                                                label={`Step ${index + 1}`}
+                                                {...register(`instructionSteps.${index}.text`)}
+                                                error={!!errors.instructionSteps?.[index]?.text}
+                                                helperText={errors.instructionSteps?.[index]?.text?.message}
+                                                inputProps={{ maxLength: 2000 }}
+                                                multiline
+                                                minRows={2}
+                                                fullWidth
+                                            />
+                                            <Stack direction="row" spacing={0.5}>
+                                                <Button
+                                                    type="button"
+                                                    size="small"
+                                                    disabled={!canWrite || index === 0}
+                                                    onClick={() => moveInstruction(index, index - 1)}
+                                                >
+                                                    Up
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="small"
+                                                    disabled={!canWrite || index === instructionFields.length - 1}
+                                                    onClick={() => moveInstruction(index, index + 1)}
+                                                >
+                                                    Down
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="small"
+                                                    color="error"
+                                                    disabled={!canWrite}
+                                                    onClick={() => removeInstruction(index)}
+                                                >
+                                                    Remove
+                                                </Button>
+                                            </Stack>
+                                        </Stack>
+                                    ))}
+                                    <Button
+                                        type="button"
+                                        variant="outlined"
+                                        disabled={!canWrite || instructionFields.length >= 100}
+                                        onClick={() => appendInstruction({ text: "" })}
+                                        sx={{ alignSelf: 'flex-start' }}
+                                    >
+                                        Add step
+                                    </Button>
+                                </Stack>
                             </Box>
 
                             {/* ── Save / Cancel ── */}

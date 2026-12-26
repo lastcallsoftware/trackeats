@@ -33,4 +33,5 @@ export type IRecipe = {
   price_per_calorie?: number
   // Set when this recipe is a variation copied from another recipe.
   parent_recipe_id: number | null
+  instructions: string[]
 }

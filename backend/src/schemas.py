@@ -378,6 +378,7 @@ class RecipeRequest(BaseModel):
     nutrition: NutritionRequest
     price: float | None = None
     parent_recipe_id: int | None = None  # set when this recipe is a variation of another
+    instructions: list[str] | None = None
     # Ingredients (passed through to model layer as typed objects)
     ingredients: list[IngredientRequest] = Field(default_factory=_empty_ingredient_requests)
 
@@ -398,6 +399,20 @@ class RecipeRequest(BaseModel):
         if len(v) > 50:
             raise ValueError("total_yield must be 50 characters or fewer")
         return v
+
+    @field_validator("instructions")
+    @classmethod
+    def validate_instructions(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        if len(v) > 100:
+            raise ValueError("instructions must contain 100 steps or fewer")
+        instructions = [step.strip() for step in v]
+        if any(not step for step in instructions):
+            raise ValueError("instruction steps cannot be empty")
+        if any(len(step) > 2000 for step in instructions):
+            raise ValueError("instruction steps must be 2000 characters or fewer")
+        return instructions
 
     @field_validator("servings")
     @classmethod
