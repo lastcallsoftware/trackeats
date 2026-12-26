@@ -23,6 +23,7 @@ import {
     IconButton,
     Select,
     FormControl,
+    FormHelperText,
     InputLabel,
     Switch,
 } from '@mui/material';
@@ -96,6 +97,14 @@ const foodSchema = z.object({
         .refine((value) => value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value), "Invalid date format"),
     shelf_life: optionalText(150),
 });
+
+const newFoodSchema = foodSchema.refine(
+    (food) => food.nutrition.serving_size_description.trim().length > 0,
+    {
+        message: "Add at least one serving size",
+        path: ["nutrition", "serving_size_description"],
+    },
+);
 
 type FoodFormInput = z.input<typeof foodSchema>;
 type FoodFormValues = z.output<typeof foodSchema>;
@@ -214,7 +223,7 @@ function FoodForm() {
     } = useForm<FoodFormInput, unknown, FoodFormValues>({
         mode: "onBlur",
         reValidateMode: "onChange",
-        resolver: zodResolver(foodSchema),
+        resolver: zodResolver(isEditMode ? foodSchema : newFoodSchema),
         defaultValues: (food || new Food()) as FoodFormInput,
     });
 
@@ -256,7 +265,7 @@ function FoodForm() {
     // The backend's nutrition_alternatives list includes the primary serving
     // (marked is_primary). Filter it out here so localAlternatives only holds
     // the non-primary alternatives. The primary is tracked separately via
-    // primaryNutrition and rendered as the "primary" view.
+    // primaryNutrition and rendered as a view when editing an existing food.
     const [localAlternatives, setLocalAlternatives] = useState<INutritionAlternative[]>(
         (food?.nutrition_alternatives ?? []).filter(alt => !alt.is_primary)
     );
@@ -284,7 +293,9 @@ function FoodForm() {
         // live form values (which get overwritten when switching to an
         // alternative view).
         const primary = primaryNutrition;
-        const views = [{ key: "primary", label: primary?.serving_size_description || "Primary", nutrition: primary, isPrimary: true }];
+        const views = isEditMode
+            ? [{ key: "primary", label: primary?.serving_size_description || "Primary", nutrition: primary, isPrimary: true }]
+            : [];
         localAlternatives.forEach((alt, i) => {
             views.push({
                 key: `alt-${i}`,
@@ -296,13 +307,13 @@ function FoodForm() {
         return views;
     };
 
-    const [selectedKey, setSelectedKey] = useState("primary");
+    const [selectedKey, setSelectedKey] = useState(isEditMode ? "primary" : "");
 
     const servingViews = buildServingViews();
 
     // The unit kind (solid/liquid) of whichever serving is currently being
     // viewed/edited - independent of the food-level unit_type toggle.
-    const currentServingUnitKind: "solid" | "liquid" = selectedKey === "primary"
+    const currentServingUnitKind: "solid" | "liquid" = selectedKey === "primary" || selectedKey === ""
         ? primaryMeta.serving_unit_kind
         : localAlternatives[Number(selectedKey.replace("alt-", ""))]?.serving_unit_kind ?? "solid";
 
@@ -334,7 +345,7 @@ function FoodForm() {
     // otherwise unsaved edits to whichever serving is on screen are lost.
     const commitOutgoingView = () => {
         const current = { ...(getValues("nutrition") as INutritionAlternative["nutrition"]) };
-        if (selectedKey === "primary") {
+        if (selectedKey === "primary" || selectedKey === "") {
             setPrimaryNutrition(current);
         } else {
             const idx = Number(selectedKey.replace("alt-", ""));
@@ -357,6 +368,7 @@ function FoodForm() {
     const selectedUnitOption = NEW_SERVING_UNITS.find(unit => unit.value === newUnit);
     const isHouseholdUnit = selectedUnitOption?.isHousehold ?? false;
     const isUnitTypeLocked = selectedUnitOption?.fixedKind != null;
+    const isValidNewServing = Number.isFinite(newValue) && newValue > 0;
     const [newUnitType, setNewUnitType] = useState<"solid" | "liquid">("solid");
     const effectiveUnitType: "solid" | "liquid" = selectedUnitOption?.fixedKind ?? newUnitType;
     const [newHhName, setNewHhName] = useState("");
@@ -427,13 +439,13 @@ function FoodForm() {
     };
 
     const handleAddServing = () => {
-        // Persist whatever view is currently on screen (primary or an
+        // Persist whatever view is currently on screen (the primary/base or an
         // alternative) before it gets replaced by the new serving's view.
         commitOutgoingView();
         // The primary is always the scaling base, regardless of which view
         // is currently displayed - use the live form values if we're viewing
         // the primary, otherwise the already-committed primaryNutrition state.
-        const primary = selectedKey === "primary"
+        const primary = selectedKey === "primary" || selectedKey === ""
             ? { ...(getValues("nutrition") as INutritionAlternative["nutrition"]) }
             : { ...primaryNutrition };
 
@@ -542,9 +554,18 @@ function FoodForm() {
         }
 
         const idx = Number(selectedKey.replace("alt-", ""));
-        setLocalAlternatives(prev => prev.filter((_, i) => i !== idx));
-        setSelectedKey("primary");
-        applyServingToForm({ ...primaryNutrition });
+        const remainingAlternatives = localAlternatives.filter((_, i) => i !== idx);
+        setLocalAlternatives(remainingAlternatives);
+        if (isEditMode) {
+            setSelectedKey("primary");
+            applyServingToForm({ ...primaryNutrition });
+        } else if (remainingAlternatives.length > 0) {
+            setSelectedKey("alt-0");
+            applyServingToForm({ ...remainingAlternatives[0].nutrition });
+        } else {
+            setSelectedKey("");
+            applyServingToForm({ ...primaryNutrition });
+        }
     };
 
     const onSubmit = async (data: FoodFormValues) => {
@@ -582,13 +603,13 @@ function FoodForm() {
                 is_primary: true,
                 nutrition: selectedNutrition,
             };
-            // The old primary is demoted to a non-primary alternative, followed
-            // by the remaining alternatives (excluding the newly promoted one).
+            // When editing, demote the old primary before the remaining
+            // alternatives; a new food has no previous primary to retain.
             otherAlts = [
-                { ...primaryMeta, ordinal: 1, is_primary: false, nutrition: { ...primaryNutrition } },
+                ...(isEditMode ? [{ ...primaryMeta, ordinal: 1, is_primary: false, nutrition: { ...primaryNutrition } }] : []),
                 ...localAlternatives
                     .filter((_, i) => i !== idx)
-                    .map((alt, i) => ({ ...alt, ordinal: i + 2, is_primary: false })),
+                    .map((alt, i) => ({ ...alt, ordinal: i + (isEditMode ? 2 : 1), is_primary: false })),
             ];
         }
 
@@ -927,18 +948,29 @@ function FoodForm() {
 
                     {/* ── Serving View Selector ── */}
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
-                        <FormControl size="small" fullWidth sx={{ mt: 0.5 }}>
-                            <InputLabel id="serving-select-label">Serving Size</InputLabel>
+                        <FormControl
+                            size="small"
+                            fullWidth
+                            required={!isEditMode}
+                            error={!!errors.nutrition?.serving_size_description}
+                            sx={{ mt: 0.5 }}
+                        >
+                            <InputLabel id="serving-select-label" shrink>Serving Size</InputLabel>
                             <Select
                                 labelId="serving-select-label"
                                 label="Serving Size"
                                 value={selectedKey}
+                                displayEmpty
+                                renderValue={(key) => key === ""
+                                    ? <em>Add a serving size</em>
+                                    : servingViews.find(view => view.key === key)?.label ?? ""}
                                 onChange={(e) => onSelectView(e.target.value)}
                             >
                                 {servingViews.map(v => (
                                     <MenuItem key={v.key} value={v.key}>{v.label}</MenuItem>
                                 ))}
                             </Select>
+                            <FormHelperText>{errors.nutrition?.serving_size_description?.message}</FormHelperText>
                         </FormControl>
                         <IconButton size="small" color="primary" onClick={() => setIsAddingNew(true)}>
                             <AddCircleOutlineIcon fontSize="small" />
@@ -1108,7 +1140,7 @@ function FoodForm() {
                                     </>
                                 )}
                                 <Grid size={{ xs: 12 }} sx={{ display: 'flex', justifyContent: 'flex-start', gap: 1, mt: 0.5 }}>
-                                    <Button size="small" variant="contained" onClick={handleAddServing}>Add</Button>
+                                    <Button size="small" variant="contained" onClick={handleAddServing} disabled={!isValidNewServing}>Add</Button>
                                     <Button size="small" onClick={() => setIsAddingNew(false)}>Cancel</Button>
                                 </Grid>
                             </Grid>
