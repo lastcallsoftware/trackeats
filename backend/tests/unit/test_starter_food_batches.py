@@ -31,7 +31,7 @@ def starter_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
             ))
         for food_id, user_id in [(10, 5), (11, 5), (12, 42)]:
             models.db.session.execute(models.db.insert(models.Food).values(
-                id=food_id, user_id=user_id, name=f"Food {food_id}", vendor="Store",
+                id=food_id, user_id=user_id, name=f"Food {food_id}", brand="Store",
                 group=models.FoodGroup.other, servings=1, starter_food=False,
             ))
         models.db.session.commit()

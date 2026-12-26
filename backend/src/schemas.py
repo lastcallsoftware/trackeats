@@ -238,7 +238,7 @@ class FoodRequest(BaseModel):
     id: int | None = None  # None for POST, set for PUT
     group: str
     name: str
-    vendor: str
+    brand: str
     servings: float
     subtype: str | None = None
     description: str | None = None
@@ -279,13 +279,13 @@ class FoodRequest(BaseModel):
             raise ValueError("name must be 50 characters or fewer")
         return v
 
-    @field_validator("vendor")
+    @field_validator("brand")
     @classmethod
-    def validate_vendor(cls, v: str) -> str:
+    def validate_brand(cls, v: str) -> str:
         if not v or len(v.strip()) == 0:
-            raise ValueError("vendor cannot be empty")
+            raise ValueError("Brand cannot be empty")
         if len(v) > 50:
-            raise ValueError("vendor must be 50 characters or fewer")
+            raise ValueError("Brand must be 50 characters or fewer")
         return v
 
     @field_validator("servings")

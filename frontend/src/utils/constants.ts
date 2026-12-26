@@ -15,7 +15,7 @@ export const DEFAULT_FOODS_COLUMNS_PREFERENCES: TableColumnsPreferences = {
 		"id": false,
 		"fdc_id": false,
 		"group": false,
-		"vendor": true,
+		"brand": true,
 		"name": MANDATORY_COLUMN_VISIBILITY,
 		"subtype": true,
 		"description": false,
@@ -93,7 +93,7 @@ export const DEFAULT_FOOD_INGREDIENTS_COLUMNS_PREFERENCES: TableColumnsPreferenc
 	columnVisibility: {
 		"id": false,
 		"group": false,
-		"vendor": true,
+		"brand": true,
 		"name": MANDATORY_COLUMN_VISIBILITY,
 		"subtype": true,
 		"description": false,

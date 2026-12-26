@@ -158,7 +158,7 @@ def test_search_marks_catalog_imports_only(fdc_app: Flask, monkeypatch: pytest.M
     client = fdc_app.test_client()
     client.post("/api/import/fdc/import", json={"fdc_ids": [10]})
     models.db.session.execute(models.db.insert(models.Food).values(
-        user_id=2, name="Other user's food", vendor="USDA", group=models.FoodGroup.other,
+        user_id=2, name="Other user's food", brand="USDA", group=models.FoodGroup.other,
         servings=1, source="usda_fdc", fdc_id=11,
     ))
     models.db.session.commit()
@@ -175,7 +175,7 @@ def test_search_marks_catalog_imports_only(fdc_app: Flask, monkeypatch: pytest.M
 
 def test_unique_constraint_blocks_duplicates_but_allows_manual_foods(fdc_app: Flask) -> None:
     fdc_app.test_client().post("/api/import/fdc/import", json={"fdc_ids": [10]})
-    values = dict(user_id=1, name="Duplicate", vendor="USDA", group=models.FoodGroup.other, servings=1)
+    values = dict(user_id=1, name="Duplicate", brand="USDA", group=models.FoodGroup.other, servings=1)
     with pytest.raises(IntegrityError), models.db.session.begin_nested():
         models.db.session.execute(models.db.insert(models.Food).values(**values, source="usda_fdc", fdc_id=10))
     for _ in range(2):

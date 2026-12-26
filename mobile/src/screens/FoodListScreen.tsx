@@ -22,7 +22,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 /**
  * Main food browsing screen
  * Displays a searchable, filterable list of foods
- * - Search by name/vendor (debounced filtering)
+ * - Search by name/brand (debounced filtering)
  * - Filter by food group
  * - Tap to view food detail
  */
@@ -163,7 +163,7 @@ export function FoodListScreen(): React.ReactElement {
               id={item.id!}
               name={item.name}
               subtype={item.subtype}
-              vendor={item.vendor}
+              brand={item.brand}
               calories={item.nutrition.calories}
             />
           )}
@@ -214,7 +214,7 @@ export function FoodListScreen(): React.ReactElement {
                       {item.name}{item.subtype ? `, ${item.subtype}` : ''}
                     </Text>
                     <Text style={styles.catalogItemMeta} numberOfLines={1}>
-                      {item.vendor} - {item.nutrition.calories} cal
+                      {item.brand} - {item.nutrition.calories} cal
                     </Text>
                   </View>
                   <Text style={styles.catalogCheckbox}>{selected ? '[x]' : '[ ]'}</Text>

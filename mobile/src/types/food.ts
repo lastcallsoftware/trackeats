@@ -34,7 +34,7 @@ export type INutritionAlternative = {
 export type IFood = {
   id?: number
   group: string
-  vendor: string
+  brand: string
   name: string
   subtype: string
   description: string

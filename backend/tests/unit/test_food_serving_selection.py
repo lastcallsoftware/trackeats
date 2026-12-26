@@ -49,7 +49,7 @@ def _make_food_with_two_servings(user_id: int) -> tuple[models.Food, models.Food
     req = FoodRequest(
         group="dairy",
         name="Milk",
-        vendor="Farm",
+        brand="Farm",
         size_description="1 gal",
         servings=16.0,
         unit_type="liquid",
@@ -180,7 +180,7 @@ def test_food_update_preserves_serving_ids_and_blocks_removing_in_use_serving(se
         id=food.id,
         group="dairy",
         name="Whole Milk",
-        vendor="Farm",
+        brand="Farm",
         size_description="1 gal",
         servings=16.0,
         unit_type="liquid",

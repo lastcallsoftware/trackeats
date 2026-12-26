@@ -205,7 +205,7 @@ export function AddDailyLogEntrySheet({
                     >
                       <Text style={styles.itemText}>{item.name}</Text>
                       <Text style={styles.itemSubtext}>
-                        {[item.subtype, item.nutrition?.serving_size_description, item.vendor].filter(Boolean).join(' • ') || '—'}
+                        {[item.subtype, item.nutrition?.serving_size_description, item.brand].filter(Boolean).join(' • ') || '—'}
                       </Text>
                     </TouchableOpacity>
                   ))}

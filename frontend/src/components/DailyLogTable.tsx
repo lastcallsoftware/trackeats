@@ -158,7 +158,7 @@ function buildDisplayRows(
     viewMode: ViewMode,
     rangeStart: Date,
     rangeEnd: Date,
-    foods: { id?: number; name: string; vendor: string }[],
+    foods: { id?: number; name: string; brand: string }[],
     recipes: { id?: number; name: string }[],
 ): DisplayRow[] {
 

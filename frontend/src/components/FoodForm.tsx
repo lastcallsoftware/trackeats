@@ -71,7 +71,7 @@ const nutritionSchema = z.object({
 const foodSchema = z.object({
     id: z.number().optional(),
     group: z.string().min(1, "Food group is required"),
-    vendor: z.string().trim().min(1, "Vendor is required").max(50, "Must be 50 characters or fewer"),
+    brand: z.string().trim().min(1, "Brand is required").max(50, "Must be 50 characters or fewer"),
     name: z.string().trim().min(1, "Name is required").max(50, "Must be 50 characters or fewer"),
     subtype: optionalText(50),
     description: optionalText(100),
@@ -690,10 +690,10 @@ function FoodForm() {
                     <Grid size={{ xs: 12, sm: 6 }}>
                         <TextField
                             label="Brand"
-                            id="vendor"
-                            {...register("vendor")}
-                            error={!!errors.vendor}
-                            helperText={errors.vendor?.message}
+                            id="brand"
+                            {...register("brand")}
+                            error={!!errors.brand}
+                            helperText={errors.brand?.message}
                             inputProps={{ maxLength: 50 }}
                             fullWidth
                             required

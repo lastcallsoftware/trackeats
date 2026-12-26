@@ -41,7 +41,7 @@ const sampleFoods: IFood[] = [
   {
     id: 1,
     group: 'beverages',
-    vendor: 'Brand A',
+    brand: 'Brand A',
     name: 'Orange Juice',
     subtype: 'juice',
     description: 'Fresh orange juice',
@@ -66,7 +66,7 @@ const sampleFoods: IFood[] = [
   {
     id: 2,
     group: 'dairy',
-    vendor: 'Brand B',
+    brand: 'Brand B',
     name: 'Whole Milk',
     subtype: 'milk',
     description: 'Whole milk',
@@ -91,7 +91,7 @@ const sampleFoods: IFood[] = [
   {
     id: 3,
     group: 'fruits',
-    vendor: 'Brand A',
+    brand: 'Brand A',
     name: 'Red Apples',
     subtype: 'apple',
     description: 'Fresh red apples',
@@ -116,7 +116,7 @@ const sampleFoods: IFood[] = [
   {
     id: 4,
     group: 'vegetables',
-    vendor: 'Brand C',
+    brand: 'Brand C',
     name: 'Broccoli',
     subtype: 'cruciferous',
     description: 'Fresh broccoli heads',
@@ -274,19 +274,19 @@ describe('filterFoods function', () => {
     expect(result[0].name).toBe('Whole Milk')
   })
 
-  it('(f) filterFoods filters by vendor substring', () => {
+  it('(f) filterFoods filters by brand substring', () => {
     const result = filterFoods(sampleFoods, 'Brand A', null)
 
     expect(result.length).toBe(2)
-    expect(result[0].vendor).toBe('Brand A')
-    expect(result[1].vendor).toBe('Brand A')
+    expect(result[0].brand).toBe('Brand A')
+    expect(result[1].brand).toBe('Brand A')
   })
 
-  it('(f) filterFoods filters by vendor substring (case-insensitive)', () => {
+  it('(f) filterFoods filters by brand substring (case-insensitive)', () => {
     const result = filterFoods(sampleFoods, 'brand b', null)
 
     expect(result.length).toBe(1)
-    expect(result[0].vendor).toBe('Brand B')
+    expect(result[0].brand).toBe('Brand B')
   })
 
   it('(g) filterFoods filters by group', () => {
@@ -307,8 +307,8 @@ describe('filterFoods function', () => {
   it('(h) filterFoods with group=null and non-empty search filters by name only', () => {
     const result = filterFoods(sampleFoods, 'Brand', null)
 
-    // "Brand A", "Brand B", "Brand C" match in vendor
-    expect(result.length).toBe(4) // All have "Brand" in vendor
+    // "Brand A", "Brand B", "Brand C" match in brand
+    expect(result.length).toBe(4) // All have "Brand" in brand
   })
 
   it('(h) filterFoods combined: group and search (AND logic)', () => {
@@ -317,7 +317,7 @@ describe('filterFoods function', () => {
     expect(result.length).toBe(1)
     expect(result[0].name).toBe('Red Apples')
     expect(result[0].group).toBe('fruits')
-    expect(result[0].vendor).toBe('Brand A')
+    expect(result[0].brand).toBe('Brand A')
   })
 
   it('filterFoods returns empty when no match found', () => {

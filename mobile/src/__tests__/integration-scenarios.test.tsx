@@ -114,8 +114,8 @@ describe('Integration Scenarios', () => {
     it('should return cached useFoods data on second render without new network call', () => {
       const mockUseFoods = useFoods as jest.Mock;
       const mockFoodData = [
-        { id: 1, name: 'Apple', group: 'fruits', vendor: 'Farm Co' },
-        { id: 2, name: 'Banana', group: 'fruits', vendor: 'Farm Co' },
+        { id: 1, name: 'Apple', group: 'fruits', brand: 'Farm Co' },
+        { id: 2, name: 'Banana', group: 'fruits', brand: 'Farm Co' },
       ];
 
       // Mock useFoods to return data
@@ -336,9 +336,9 @@ describe('Integration Scenarios', () => {
       // We need to import the actual implementations or test through composition
       // For integration testing, we verify the filter logic through real functions
       const mockFoods = [
-        { id: 1, name: 'Apple Juice', group: 'beverages', vendor: 'BrandA' },
-        { id: 2, name: 'Beef Steak', group: 'meat', vendor: 'BrandA' },
-        { id: 3, name: 'Apple Pie', group: 'desserts', vendor: 'BrandB' },
+        { id: 1, name: 'Apple Juice', group: 'beverages', brand: 'BrandA' },
+        { id: 2, name: 'Beef Steak', group: 'meat', brand: 'BrandA' },
+        { id: 3, name: 'Apple Pie', group: 'desserts', brand: 'BrandB' },
       ];
 
       // Apply filter logic manually (matching actual filterFoods implementation)
@@ -348,7 +348,7 @@ describe('Integration Scenarios', () => {
         const searchLower = 'apple'.toLowerCase();
         return (
           food.name.toLowerCase().includes(searchLower) ||
-          food.vendor.toLowerCase().includes(searchLower)
+          food.brand.toLowerCase().includes(searchLower)
         );
       });
 

@@ -222,10 +222,10 @@ class USDAFdcImporter:
         data_type = str(usda_food.get("dataType") or "")
         description = _truncate(str(usda_food.get("description") or "Unnamed USDA food"), 50)
 
-        vendor = str(usda_food.get("brandOwner") or "").strip()
-        if not vendor:
-            vendor = "USDA Foundation" if data_type == "Foundation" else "USDA"
-        vendor = _truncate(vendor, 50)
+        brand = str(usda_food.get("brandOwner") or "").strip()
+        if not brand:
+            brand = "USDA Foundation" if data_type == "Foundation" else "USDA"
+        brand = _truncate(brand, 50)
 
         category = str(usda_food.get("brandedFoodCategory") or _food_category_description(usda_food) or "")
 
@@ -320,7 +320,7 @@ class USDAFdcImporter:
         return FoodRequest(
             group=_map_group(category, str(usda_food.get("description") or "")),
             name=description,
-            vendor=vendor,
+            brand=brand,
             servings=1.0,
             subtype=None,
             description=long_description,

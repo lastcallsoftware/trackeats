@@ -46,7 +46,7 @@ def _food_request(food_id: int | None = None) -> FoodRequest:
         id=food_id,
         group="fruits",
         name="Orange",
-        vendor="Farmer Market",
+        brand="Farmer Market",
         servings=2.0,
         subtype="Citrus",
         description="Fresh oranges",
@@ -151,7 +151,7 @@ def _food_request_with_alternatives() -> FoodRequest:
         id=10,
         group="fruits",
         name="Orange",
-        vendor="Farmer Market",
+        brand="Farmer Market",
         servings=2.0,
         nutrition=NutritionRequest(
             serving_size_description="1 orange",

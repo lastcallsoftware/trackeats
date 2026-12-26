@@ -37,7 +37,7 @@ export class Food implements IFood {
     name = "";
     subtype = "";
     description = "";
-    vendor= "";
+    brand= "";
     size_description= "";
     size_description_2: string | null = null;
     size_imperial: number | null = null;

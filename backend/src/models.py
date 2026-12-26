@@ -940,7 +940,7 @@ class Food(db.Model):
     name: Mapped[str] = mapped_column(db.String(50), nullable=False)
     subtype: Mapped[str | None] = mapped_column(db.String(50), nullable=True)
     description: Mapped[str | None] = mapped_column(db.String(100), nullable=True)
-    vendor: Mapped[str] = mapped_column(db.String(50), nullable=False)
+    brand: Mapped[str] = mapped_column(db.String(50), nullable=False)
     size_description: Mapped[str | None] = mapped_column(db.String(50), nullable=True)
     size_description_2: Mapped[str | None] = mapped_column(db.String(50), nullable=True)
     size_imperial: Mapped[float | None] = mapped_column(db.Float, nullable=True)
@@ -1051,7 +1051,7 @@ class Food(db.Model):
         self.name = food_request.name
         self.subtype = food_request.subtype
         self.description = food_request.description
-        self.vendor = food_request.vendor
+        self.brand = food_request.brand
         self.size_description = food_request.size_description
         self.size_description_2 = food_request.size_description_2
         self.size_imperial = food_request.size_imperial
@@ -1092,7 +1092,7 @@ class Food(db.Model):
             "name": self.name,
             "subtype": self.subtype,
             "description": self.description,
-            "vendor": self.vendor,
+            "brand": self.brand,
             "size_description": self.size_description,
             "size_description_2": self.size_description_2,
             "size_imperial": self.size_imperial,

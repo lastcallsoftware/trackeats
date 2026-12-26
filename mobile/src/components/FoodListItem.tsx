@@ -6,11 +6,11 @@ interface FoodListItemProps {
   id: number
   name: string
   subtype?: string | null
-  vendor: string
+  brand: string
   calories: number
 }
 
-export const FoodListItem = memo(function FoodListItem({ id, name, subtype, vendor, calories }: FoodListItemProps) {
+export const FoodListItem = memo(function FoodListItem({ id, name, subtype, brand, calories }: FoodListItemProps) {
   const router = useRouter()
   const handlePress = useCallback(() => {
     router.push(`/(foods)/${id}`)
@@ -24,8 +24,8 @@ export const FoodListItem = memo(function FoodListItem({ id, name, subtype, vend
             {name}
             {subtype ? <Text style={styles.subtype}>, {subtype}</Text> : null}
           </Text>
-          <Text style={styles.vendor} numberOfLines={1}>
-            {vendor}
+          <Text style={styles.brand} numberOfLines={1}>
+            {brand}
           </Text>
         </View>
         <Text style={styles.calories}>{calories} cal</Text>
@@ -59,7 +59,7 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     color: '#000',
   },
-  vendor: {
+  brand: {
     fontSize: 13,
     color: '#666',
     marginTop: 4,

@@ -20,7 +20,7 @@ export type USDAFoodRow = {
     description: string;
     dataType: string;
     brandOwner?: string;
-    brandName?: string;
+    brand?: string;
     packageWeight?: string;
     modifiedDate?: string;
     alreadyImported?: boolean;
@@ -50,7 +50,7 @@ function USDAFoodsTable({ foods, selectedIds, onToggleSelected, selectedRowId, o
                 || (food.description ?? '').toLowerCase().includes(q)
                 || (food.dataType ?? '').toLowerCase().includes(q)
                 || (food.brandOwner ?? '').toLowerCase().includes(q)
-                || (food.brandName ?? '').toLowerCase().includes(q)
+                || (food.brand ?? '').toLowerCase().includes(q)
                 || (food.packageWeight ?? '').toLowerCase().includes(q)
                 || (food.modifiedDate ?? '').toLowerCase().includes(q)
             );
@@ -113,7 +113,7 @@ function USDAFoodsTable({ foods, selectedIds, onToggleSelected, selectedRowId, o
                             <TableCell sx={{ fontWeight: 700, width: 300 }}>Description</TableCell>
                             <TableCell sx={{ fontWeight: 700, width: 120 }}>Type</TableCell>
                             <TableCell sx={{ fontWeight: 700, width: 180 }}>Brand</TableCell>
-                            <TableCell sx={{ fontWeight: 700, width: 180 }}>Brand Name</TableCell>
+                            <TableCell sx={{ fontWeight: 700, width: 180 }}>Brand</TableCell>
                             <TableCell sx={{ fontWeight: 700, width: 120 }}>Package</TableCell>
                             <TableCell sx={{ fontWeight: 700, width: 120 }}>Modified</TableCell>
                         </TableRow>
@@ -147,7 +147,7 @@ function USDAFoodsTable({ foods, selectedIds, onToggleSelected, selectedRowId, o
                                 <TableCell><TruncatedCell>{food.description || '—'}</TruncatedCell></TableCell>
                                 <TableCell><TruncatedCell>{food.dataType || '—'}</TruncatedCell></TableCell>
                                 <TableCell><TruncatedCell>{food.brandOwner || '—'}</TruncatedCell></TableCell>
-                                <TableCell><TruncatedCell>{food.brandName || '—'}</TruncatedCell></TableCell>
+                                <TableCell><TruncatedCell>{food.brand || '—'}</TruncatedCell></TableCell>
                                 <TableCell><TruncatedCell>{food.packageWeight || '—'}</TruncatedCell></TableCell>
                                 <TableCell><TruncatedCell>{food.modifiedDate || '—'}</TruncatedCell></TableCell>
                             </TableRow>

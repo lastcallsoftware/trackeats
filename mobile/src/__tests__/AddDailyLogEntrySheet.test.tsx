@@ -59,7 +59,7 @@ describe('AddDailyLogEntrySheet', () => {
   const mockFood = {
     id: 42,
     name: 'Apple',
-    vendor: 'Fresh Farms',
+    brand: 'Fresh Farms',
     group: 'Fruit',
     subtype: 'Fresh',
     description: 'Red apple',

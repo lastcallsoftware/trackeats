@@ -142,7 +142,7 @@ class Data:
                     "id": None,
                     "group": starter_food.group.name,
                     "name": starter_food.name,
-                    "vendor": starter_food.vendor,
+                    "brand": starter_food.brand,
                     "servings": starter_food.servings,
                     "subtype": starter_food.subtype,
                     "description": starter_food.description,

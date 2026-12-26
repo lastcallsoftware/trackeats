@@ -67,13 +67,13 @@ const FoodsPage = () => {
         }
     }
 
-    function createCatalogItem(food: { id?: number; group: string; name: string; subtype: string | null; vendor: string; nutrition: { calories: number } }) {
+    function createCatalogItem(food: { id?: number; group: string; name: string; subtype: string | null; brand: string; nutrition: { calories: number } }) {
         return {
             id: food.id ?? 0,
             group: food.group,
             name: food.name,
             subtype: food.subtype,
-            vendor: food.vendor,
+            brand: food.brand,
             calories: food.nutrition.calories,
         }
     }
@@ -180,7 +180,7 @@ const FoodsPage = () => {
     const filteredCatalogFoods = useMemo(() => {
         const query = catalogQuery.trim().toLowerCase()
         return catalogFoods.filter(food => {
-            const matchesQuery = !query || [food.name, food.vendor, food.subtype]
+            const matchesQuery = !query || [food.name, food.brand, food.subtype]
                 .some(value => (value ?? "").toLowerCase().includes(query))
             const matchesGroup = !catalogGroup || food.group === catalogGroup
             return matchesQuery && matchesGroup
@@ -463,7 +463,7 @@ const FoodsPage = () => {
                                         <ListItemButton onClick={() => toggleCatalogSelection(food.id)}>
                                             <ListItemText
                                                 primary={`${food.name}${food.subtype ? `, ${food.subtype}` : ''}`}
-                                                secondary={`${food.vendor} • ${food.calories} cal`}
+                                                secondary={`${food.brand} • ${food.calories} cal`}
                                             />
                                         </ListItemButton>
                                     </ListItem>

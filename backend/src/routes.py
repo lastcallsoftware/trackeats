@@ -1698,7 +1698,7 @@ def get_catalog_foods():
                 base_query = base_query.where(
                     or_(
                         Food.name.ilike(like_value),
-                        Food.vendor.ilike(like_value),
+                        Food.brand.ilike(like_value),
                         Food.subtype.ilike(like_value),
                     )
                 )

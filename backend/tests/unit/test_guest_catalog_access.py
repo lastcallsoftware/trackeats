@@ -32,7 +32,7 @@ def catalog_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
             ))
         for food_id, user_id, name in [(10, 5, "Apple"), (11, 3, "Demo food"), (12, 42, "Member food"), (13, 43, "Private food")]:
             models.db.session.execute(models.db.insert(models.Food).values(
-                id=food_id, user_id=user_id, name=name, vendor="Store",
+                id=food_id, user_id=user_id, name=name, brand="Store",
                 group=models.FoodGroup.other, servings=1, starter_food=False,
                 fdc_data_type="Foundation" if user_id == 5 else None,
             ))
@@ -77,7 +77,7 @@ def test_guest_sees_new_catalog_foods_without_copying(catalog_app: Flask) -> Non
     assert len(client.get("/api/food", headers=headers).get_json()) == 2
 
     models.db.session.execute(models.db.insert(models.Food).values(
-        id=14, user_id=5, name="Banana", vendor="Store", group=models.FoodGroup.other,
+        id=14, user_id=5, name="Banana", brand="Store", group=models.FoodGroup.other,
         servings=1, starter_food=False, fdc_data_type="Foundation",
     ))
     models.db.session.commit()

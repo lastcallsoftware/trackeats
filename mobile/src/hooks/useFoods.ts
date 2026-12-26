@@ -4,7 +4,7 @@ import { IFood, FoodGroup } from '@/types/food'
 
 /**
  * Pure function to filter foods by search term and group
- * Searches by name and vendor (case-insensitive)
+ * Searches by name and brand (case-insensitive)
  * Returns foods matching all criteria (AND logic)
  */
 export function filterFoods(
@@ -18,16 +18,16 @@ export function filterFoods(
       return false
     }
 
-    // Filter by search term (name or vendor, case-insensitive)
+    // Filter by search term (name or brand, case-insensitive)
     if (search.trim() === '') {
       return true
     }
 
     const searchLower = search.toLowerCase()
     const nameMatch = food.name.toLowerCase().includes(searchLower)
-    const vendorMatch = food.vendor.toLowerCase().includes(searchLower)
+    const brandMatch = food.brand.toLowerCase().includes(searchLower)
 
-    return nameMatch || vendorMatch
+    return nameMatch || brandMatch
   })
 }
 

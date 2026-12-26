@@ -110,7 +110,7 @@ export const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({ foodId: prop
           </Text>
         ) : null}
         <Text style={{ fontSize: 16, color: '#666', marginBottom: 2 }}>
-          {food.vendor}
+          {food.brand}
         </Text>
         <Text style={{ fontSize: 14, color: '#999', marginBottom: 16 }}>
           {formatFoodSizeLine()}

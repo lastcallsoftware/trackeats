@@ -57,7 +57,7 @@ type FdcSearchFood = {
     description: string;
     dataType: string;
     brandOwner?: string;
-    brandName?: string;
+    brand?: string;
     packageWeight?: string;
     modifiedDate?: string;
     alreadyImported?: boolean;

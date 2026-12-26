@@ -48,7 +48,7 @@ def transfer_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
             ))
         for user_id in (MEMBER, OTHER, GUEST):
             db.session.execute(db.insert(models.Food).values(
-                id=user_id, user_id=user_id, name=f"Food {user_id}", vendor="Store",
+                id=user_id, user_id=user_id, name=f"Food {user_id}", brand="Store",
                 group=models.FoodGroup.other, servings=2, unit_type="liquid",
                 density=None, price=8.50, price_date=date(2026, 1, 2), last_synced_at=STAMP,
                 source="USDA", fdc_id=999, fdc_data_type="Foundation",
@@ -83,7 +83,7 @@ def transfer_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
             nutrition_id=103, notes="Historical snapshot", ordinal=8, servings=4, price=1.25,
         ))
         db.session.execute(db.insert(models.Preferences).values(
-            user_id=MEMBER, context="foods.columns", preferences={"visible": ["name", "vendor"]},
+            user_id=MEMBER, context="foods.columns", preferences={"visible": ["name", "brand"]},
         ))
         db.session.commit()
         yield app
@@ -115,7 +115,7 @@ def _prepare_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
     ))
     db.session.execute(db.insert(models.Food).values(
         id=500, user_id=catalog_user_id, group=models.FoodGroup.dairy, name="Catalog food",
-        vendor="Catalog", servings=1, starter_food=False, source="USDA", fdc_id=123,
+        brand="Catalog", servings=1, starter_food=False, source="USDA", fdc_id=123,
     ))
     db.session.execute(db.insert(models.FoodServing).values(
         user_id=catalog_user_id, food_id=500, nutrition_id=900, serving_value=1,
@@ -141,6 +141,7 @@ def test_admin_can_export_and_import_catalog_snapshot(transfer_app: Flask, monke
     food = models.db.session.scalar(models.db.select(models.Food).where(models.Food.user_id == 50))
     assert food is not None
     assert food.name == "Catalog food"
+    models.db.session.rollback()
 
     replacement = client.post("/api/catalog/food/import?mode=replace", headers=headers, json=backup)
     assert replacement.status_code == 200, replacement.get_json()
@@ -203,7 +204,7 @@ def test_personal_round_trip_preserves_all_tables_and_links(transfer_app: Flask)
     assert food == {**backup["food"][0], "id": food["id"]}
     assert restored["user"] == backup["user"]
     prefs, = restored["preferences"]
-    assert prefs["preferences"] == {"visible": ["name", "vendor"]}
+    assert prefs["preferences"] == {"visible": ["name", "brand"]}
     nutrition = {row["id"]: row["calories"] for row in restored["nutrition"]}
     assert sorted(nutrition.values()) == ["14.25", "28.50", "36.25", "82.00", "900.00"]
     primary, alternate = restored["food_serving"]

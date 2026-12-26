@@ -169,14 +169,14 @@ def test_map_to_food_request_branded_payload() -> None:
     assert request.group == "dairy"
     assert request.subtype is None
     assert request.name == "CHEDDAR CHEESE"
-    assert request.vendor == "Acme Foods"
+    assert request.brand == "Acme Foods"
     assert request.servings == 1.0
     assert request.nutrition.calories == 110
     assert request.nutrition.total_fat_g == 9
     assert request.nutrition.protein_g == 7
 
 
-def test_map_to_food_request_foundation_defaults_vendor_and_serving() -> None:
+def test_map_to_food_request_foundation_defaults_brand_and_serving() -> None:
     importer = USDAFdcImporter(api_key="test-key")
     usda_food: dict[str, Any] = {
         "fdcId": 67890,
@@ -195,7 +195,7 @@ def test_map_to_food_request_foundation_defaults_vendor_and_serving() -> None:
     request = importer.map_to_food_request(usda_food)
 
     assert request.fdc_id == 67890
-    assert request.vendor == "USDA Foundation"
+    assert request.brand == "USDA Foundation"
     assert request.group == "vegetables"
     assert request.subtype is None
     assert request.nutrition.serving_size_description == "100 g"

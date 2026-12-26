@@ -133,7 +133,7 @@ def test_food_crud_endpoints(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPa
     with bare_flask_app.test_request_context("/api/food", method="POST", json={
         "group": "fruits",
         "name": "orange",
-        "vendor": "farmers market",
+        "brand": "farmers market",
         "servings": 1.0,
         "nutrition": {"serving_size_description": "1 medium"}
     }):
@@ -143,7 +143,7 @@ def test_food_crud_endpoints(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPa
         "id": 12,
         "group": "fruits",
         "name": "new",
-        "vendor": "market",
+        "brand": "market",
         "servings": 1.0,
         "nutrition": {"serving_size_description": "1 unit"}
     }):

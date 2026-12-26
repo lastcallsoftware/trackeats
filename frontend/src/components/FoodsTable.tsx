@@ -70,8 +70,8 @@ const foodColumns = [
                 cell: info => getFoodGroupLabel(info.getValue()),
                 size: 85,
             }),
-            columnHelper.accessor("vendor", {
-                header: () => <span>Vendor</span>,
+            columnHelper.accessor("brand", {
+                header: () => <span>Brand</span>,
                 cell: info => info.getValue(),
                 size: 150,
             }),
@@ -402,7 +402,7 @@ const FoodsTable: React.FC<FoodsTableProps> = ({setSelectedRowId, pagination, se
         const food = row.original;
         return (
             (food.name ?? "").toLowerCase().includes(q) ||
-            (food.vendor ?? "").toLowerCase().includes(q) ||
+            (food.brand ?? "").toLowerCase().includes(q) ||
             (food.subtype ?? "").toLowerCase().includes(q)
         );
     };
@@ -496,7 +496,7 @@ const FoodsTable: React.FC<FoodsTableProps> = ({setSelectedRowId, pagination, se
                     variant="outlined"
                     size="small"
                     fullWidth
-                    placeholder="Filter by name, vendor, subtype…"
+                    placeholder="Filter by name, brand, subtype…"
                     value={globalFilter}
                     disabled={bulkUpdating}
                     onChange={e => { setGlobalFilter(e.target.value); table.setPageIndex(0); setSelectedFoodIds?.(new Set()); }}

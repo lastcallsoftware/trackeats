@@ -43,7 +43,7 @@ erDiagram
         varchar name "max 50 characters"
         varchar subtype "nullable; max 50 characters"
         varchar description "nullable; max 100 characters"
-        varchar vendor "max 50 characters"
+        varchar brand "max 50 characters"
         varchar size_description "nullable; max 50 characters"
         varchar size_description_2 "nullable; max 50 characters"
         float size_imperial "nullable"

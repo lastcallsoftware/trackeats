@@ -40,7 +40,7 @@ def _seed_account(user_id: int, username: str, profile: str) -> None:
         return
     session.execute(models.db.insert(models.Food).values(
         id=user_id, user_id=user_id, group=models.FoodGroup.other,
-        name="Apple", vendor="Store", servings=1,
+        name="Apple", brand="Store", servings=1,
     ))
     if profile == "food":
         return

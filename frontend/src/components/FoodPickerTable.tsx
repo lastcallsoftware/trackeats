@@ -57,8 +57,8 @@ const foodPickerColumns = [
                 cell: info => getFoodGroupLabel(info.getValue()),
                 size: 85,
             }),
-            columnHelper.accessor("vendor", {
-                header: () => <span>Vendor</span>,
+            columnHelper.accessor("brand", {
+                header: () => <span>Brand</span>,
                 cell: info => info.getValue(),
                 size: 150,
             }),
@@ -271,7 +271,7 @@ const foodPickerGlobalFilter = (row: Row<IFood>, _columnId: string, filterValue:
     const food = row.original;
     return (
         food.name.toLowerCase().includes(q) ||
-        (food.vendor ?? "").toLowerCase().includes(q) ||
+        (food.brand ?? "").toLowerCase().includes(q) ||
         (food.subtype ?? "").toLowerCase().includes(q)
     );
 };
@@ -388,7 +388,7 @@ const FoodPickerTable: React.FC<FoodPickerTableProps> = ({ setSelectedRowId, sel
                     variant="outlined"
                     size="small"
                     fullWidth
-                    placeholder="Filter by name, vendor, subtype…"
+                    placeholder="Filter by name, brand, subtype…"
                     value={globalFilter}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => { setGlobalFilter(e.target.value); table.setPageIndex(0); }}
                     InputProps={{
