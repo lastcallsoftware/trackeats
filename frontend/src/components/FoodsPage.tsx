@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MdAddCircleOutline, MdEdit, MdRemoveCircleOutline } from "react-icons/md";
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
+import CircularProgress from '@mui/material/CircularProgress';
+import InputAdornment from '@mui/material/InputAdornment';
+import IconButton from '@mui/material/IconButton';
+import ClearIcon from '@mui/icons-material/Clear';
 import Checkbox from '@mui/material/Checkbox';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
@@ -32,14 +36,17 @@ const FoodsPage = () => {
     const [filteredCount, setFilteredCount] = useState<number>(0)
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
     const [catalogOpen, setCatalogOpen] = useState(false)
+    const [catalogLoading, setCatalogLoading] = useState(false)
+    const [catalogAdding, setCatalogAdding] = useState(false)
+    const [catalogLoadError, setCatalogLoadError] = useState(false)
     const [catalogQuery, setCatalogQuery] = useState("")
     const [catalogGroup, setCatalogGroup] = useState("")
     const [catalogPage, setCatalogPage] = useState(1)
-    const [catalogTotal, setCatalogTotal] = useState(0)
     const [catalogPageSize] = useState(10)
     const [catalogFoods, setCatalogFoods] = useState<Array<ReturnType<typeof createCatalogItem>>>([])
     const [catalogSelection, setCatalogSelection] = useState<Set<number>>(new Set())
     const [catalogStatus, setCatalogStatus] = useState<string | null>(null)
+    const catalogLoadId = useRef(0)
     const [selectedStarterIds, setSelectedStarterIds] = useState<Set<number>>(new Set())
     const [starterUpdating, setStarterUpdating] = useState(false)
     const [starterStatus, setStarterStatus] = useState<string | null>(null)
@@ -60,9 +67,10 @@ const FoodsPage = () => {
         }
     }
 
-    function createCatalogItem(food: { id?: number; name: string; subtype: string; vendor: string; nutrition: { calories: number } }) {
+    function createCatalogItem(food: { id?: number; group: string; name: string; subtype: string | null; vendor: string; nutrition: { calories: number } }) {
         return {
             id: food.id ?? 0,
+            group: food.group,
             name: food.name,
             subtype: food.subtype,
             vendor: food.vendor,
@@ -106,39 +114,85 @@ const FoodsPage = () => {
         }
     }
 
-    const loadCatalogFoods = async (query: string, group: string, pageNumber: number) => {
-        const response = await getCatalogFoods(query, group, pageNumber, catalogPageSize)
-        if (!response) {
-            return
+    const loadCatalogFoods = async () => {
+        const loadId = ++catalogLoadId.current
+        const fetchPageSize = 200
+        setCatalogLoading(true)
+        setCatalogLoadError(false)
+
+        try {
+            const firstPage = await getCatalogFoods("", "", 1, fetchPageSize)
+            if (catalogLoadId.current !== loadId) {
+                return
+            }
+            if (!firstPage) {
+                setCatalogLoadError(true)
+                return
+            }
+
+            const remainingPages = Array.from(
+                { length: Math.max(0, Math.ceil(firstPage.total / fetchPageSize) - 1) },
+                (_, index) => index + 2
+            )
+            const remainingResponses = await Promise.all(
+                remainingPages.map(pageNumber => getCatalogFoods("", "", pageNumber, fetchPageSize))
+            )
+            if (catalogLoadId.current !== loadId) {
+                return
+            }
+            if (remainingResponses.some(response => response === null)) {
+                setCatalogLoadError(true)
+                return
+            }
+
+            const catalogItems = [firstPage, ...remainingResponses]
+                .flatMap(response => response?.items.map(createCatalogItem) ?? [])
+                .sort((first, second) => first.name.localeCompare(second.name, undefined, { sensitivity: "base" }))
+            setCatalogFoods(catalogItems)
+        } finally {
+            if (catalogLoadId.current === loadId) {
+                setCatalogLoading(false)
+            }
         }
-        setCatalogFoods(response.items.map(createCatalogItem))
-        setCatalogTotal(response.total)
     }
 
     const openCatalogDialog = async () => {
         setCatalogOpen(true)
         setCatalogStatus(null)
+        setCatalogFoods([])
         setCatalogQuery("")
         setCatalogGroup("")
         setCatalogPage(1)
         setCatalogSelection(new Set())
-        await loadCatalogFoods("", "", 1)
+        await loadCatalogFoods()
     }
 
     const closeCatalogDialog = () => {
+        catalogLoadId.current += 1
         setCatalogOpen(false)
+        setCatalogLoading(false)
     }
 
-    const runCatalogSearch = async () => {
-        setCatalogPage(1)
-        setCatalogSelection(new Set())
-        await loadCatalogFoods(catalogQuery, catalogGroup, 1)
-    }
-
-    const handleCatalogPageChange = async (_event: React.ChangeEvent<unknown>, nextPage: number) => {
+    const handleCatalogPageChange = (_event: React.ChangeEvent<unknown>, nextPage: number) => {
         setCatalogPage(nextPage)
-        setCatalogSelection(new Set())
-        await loadCatalogFoods(catalogQuery, catalogGroup, nextPage)
+    }
+
+    const filteredCatalogFoods = useMemo(() => {
+        const query = catalogQuery.trim().toLowerCase()
+        return catalogFoods.filter(food => {
+            const matchesQuery = !query || [food.name, food.vendor, food.subtype]
+                .some(value => (value ?? "").toLowerCase().includes(query))
+            const matchesGroup = !catalogGroup || food.group === catalogGroup
+            return matchesQuery && matchesGroup
+        })
+    }, [catalogFoods, catalogGroup, catalogQuery])
+    const visibleCatalogFoods = filteredCatalogFoods.slice(
+        (catalogPage - 1) * catalogPageSize,
+        catalogPage * catalogPageSize
+    )
+
+    const selectAllFilteredCatalogFoods = () => {
+        setCatalogSelection(new Set(filteredCatalogFoods.map(food => food.id)))
     }
 
     const toggleCatalogSelection = (foodId: number) => {
@@ -160,14 +214,23 @@ const FoodsPage = () => {
             return
         }
 
-        const result = await copyCatalogFoods(selectedIds)
-        if (!result) {
-            return
-        }
+        const dialogLoadId = catalogLoadId.current
+        setCatalogAdding(true)
+        try {
+            const result = await copyCatalogFoods(selectedIds)
+            if (!result || catalogLoadId.current !== dialogLoadId) {
+                return
+            }
 
-        setCatalogStatus(`Added ${result.created_count}, skipped ${result.skipped_count}, failed ${result.failure_count}.`)
-        setCatalogSelection(new Set())
-        await loadCatalogFoods(catalogQuery, catalogGroup, catalogPage)
+            setCatalogStatus(`Added ${result.created_count}, skipped ${result.skipped_count}, failed ${result.failure_count}.`)
+            setCatalogSelection(previous => {
+                const remaining = new Set(previous)
+                selectedIds.forEach(id => remaining.delete(id))
+                return remaining
+            })
+        } finally {
+            setCatalogAdding(false)
+        }
     }
 
     const cancelDelete = () => {
@@ -324,14 +387,40 @@ const FoodsPage = () => {
                                 <TextField
                                     label="Search catalog"
                                     value={catalogQuery}
-                                    onChange={(e) => setCatalogQuery(e.target.value)}
+                                    onChange={(e) => {
+                                        setCatalogQuery(e.target.value)
+                                        setCatalogPage(1)
+                                        setCatalogSelection(new Set())
+                                    }}
                                     fullWidth
+                                    InputProps={{
+                                        endAdornment: catalogQuery ? (
+                                            <InputAdornment position="end">
+                                                <IconButton
+                                                    aria-label="Clear search"
+                                                    onClick={() => {
+                                                        setCatalogQuery("")
+                                                        setCatalogPage(1)
+                                                        setCatalogSelection(new Set())
+                                                    }}
+                                                    edge="end"
+                                                    size="small"
+                                                >
+                                                    <ClearIcon fontSize="small" />
+                                                </IconButton>
+                                            </InputAdornment>
+                                        ) : null,
+                                    }}
                                 />
                                 <TextField
                                     select
                                     label="Food Group"
                                     value={catalogGroup}
-                                    onChange={(e) => setCatalogGroup(e.target.value)}
+                                    onChange={(e) => {
+                                        setCatalogGroup(e.target.value)
+                                        setCatalogPage(1)
+                                        setCatalogSelection(new Set())
+                                    }}
                                     sx={{ minWidth: { sm: 220 } }}
                                 >
                                     <MenuItem value="">All food groups</MenuItem>
@@ -339,11 +428,31 @@ const FoodsPage = () => {
                                         <MenuItem key={group.value} value={group.value}>{group.label}</MenuItem>
                                     ))}
                                 </TextField>
-                                <Button variant="outlined" onClick={runCatalogSearch}>Search</Button>
+                            </Stack>
+                            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                                <Typography variant="body2" color="text.secondary" aria-live="polite">
+                                    {catalogSelection.size} selected
+                                </Typography>
+                                <Button
+                                    variant="outlined"
+                                    onClick={selectAllFilteredCatalogFoods}
+                                    disabled={catalogLoading || catalogLoadError || filteredCatalogFoods.length === 0 || catalogSelection.size === filteredCatalogFoods.length}
+                                    title="Select all foods matching the current filters"
+                                >
+                                    Select all
+                                </Button>
                             </Stack>
                             {catalogStatus ? <Alert severity="info" sx={{ mb: 2 }}>{catalogStatus}</Alert> : null}
+                            {catalogLoadError ? (
+                                <Alert severity="error" sx={{ mb: 2 }}>Catalog foods could not be loaded.</Alert>
+                            ) : null}
+                            {catalogLoading ? (
+                                <Typography role="status" variant="body2" sx={{ mb: 2 }}>
+                                    Loading catalog foods...
+                                </Typography>
+                            ) : null}
                             <List sx={{ maxHeight: 360, overflow: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
-                                {catalogFoods.map((food) => (
+                                {visibleCatalogFoods.map((food) => (
                                     <ListItem key={food.id} disablePadding secondaryAction={
                                         <Checkbox
                                             edge="end"
@@ -360,15 +469,15 @@ const FoodsPage = () => {
                                     </ListItem>
                                 ))}
                             </List>
-                            {catalogFoods.length === 0 ? (
+                            {!catalogLoading && !catalogLoadError && filteredCatalogFoods.length === 0 ? (
                                 <Typography variant="body2" sx={{ mt: 2, color: 'text.secondary' }}>
                                     No catalog foods found for this search.
                                 </Typography>
                             ) : null}
-                            {catalogTotal > catalogPageSize ? (
+                            {filteredCatalogFoods.length > catalogPageSize ? (
                                 <Stack direction="row" justifyContent="center" sx={{ mt: 2 }}>
                                     <MuiPagination
-                                        count={Math.ceil(catalogTotal / catalogPageSize)}
+                                        count={Math.ceil(filteredCatalogFoods.length / catalogPageSize)}
                                         page={catalogPage}
                                         onChange={handleCatalogPageChange}
                                         size="small"
@@ -378,8 +487,13 @@ const FoodsPage = () => {
                         </DialogContent>
                         <DialogActions>
                             <Button onClick={closeCatalogDialog}>Close</Button>
-                            <Button variant="contained" onClick={addSelectedCatalogFoods} disabled={!canWrite || catalogSelection.size === 0}>
-                                Add Selected
+                            <Button
+                                variant="contained"
+                                onClick={addSelectedCatalogFoods}
+                                disabled={!canWrite || catalogLoading || catalogAdding || catalogSelection.size === 0}
+                                startIcon={catalogAdding ? <CircularProgress color="inherit" size={18} aria-label="Adding selected foods" /> : undefined}
+                            >
+                                {catalogAdding ? "Adding..." : "Add Selected"}
                             </Button>
                         </DialogActions>
                     </Dialog>
