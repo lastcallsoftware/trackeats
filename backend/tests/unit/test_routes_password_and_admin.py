@@ -418,10 +418,10 @@ def test_sendmail_admin_happy_path(bare_flask_app: Flask, monkeypatch: pytest.Mo
     assert captured == {"username": "user1", "token": "token-abc", "email": "user1@example.com"}
 
 
-def test_delete_user_admin_happy_path(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_delete_user_happy_path(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     deleted: list[object] = []
     _mock_session(monkeypatch, deleted=deleted)
-    _set_admin_claims(monkeypatch, True)
+    _set_admin_claims(monkeypatch, False)
 
     user_dao = SimpleNamespace(id=42, username="alice")
     monkeypatch.setattr(routes, "get_jwt_identity", lambda: "alice@example.com")

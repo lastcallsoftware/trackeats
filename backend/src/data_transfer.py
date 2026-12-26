@@ -14,7 +14,7 @@ from models import (
     Recipe, RecipeInstruction, User, db,
 )
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 FORMAT_NAME = "trackeats-data"
 
 
@@ -253,7 +253,7 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
     if (
         data.get("format") != FORMAT_NAME
         or type(data.get("version")) is not int
-        or data["version"] not in (1, FORMAT_VERSION)
+        or data["version"] not in (1, 2, FORMAT_VERSION)
     ):
         raise TransferError("Not a supported TrackEats data file")
     source_users = _section(data, USER_TABLE, USER_FIELDS)
@@ -294,8 +294,13 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
     # point into another account or fall back to a live row with the same ID.
     rows_by_table: dict[str, dict[int, dict[str, Any]]] = {}
     for table in TABLES:
-        if data["version"] == 1 and table.name == RecipeInstruction.__tablename__:
+        if table.name == RecipeInstruction.__tablename__ and data["version"] == 1:
             rows = {}
+        elif table.name == Recipe.__tablename__ and data["version"] < 3:
+            fields = tuple(column.name for column in table.columns if column.name != "comments")
+            rows = _section(data, table, fields)
+            for row in rows.values():
+                row["comments"] = None
         else:
             rows = _section(data, table, tuple(table.c.keys()))
         if any(row["user_id"] not in source_users for row in rows.values()):

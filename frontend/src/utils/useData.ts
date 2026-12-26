@@ -74,6 +74,7 @@ export class Recipe implements IRecipe {
     price_per_calorie = 0;
     parent_recipe_id: number | null = null;
     instructions: string[] = [];
+    comments: string | null = null;
 }
 
 

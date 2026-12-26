@@ -70,6 +70,7 @@ def transfer_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
             db.session.execute(db.insert(models.Recipe).values(
                 user_id=MEMBER, id=recipe_id, name=name, total_yield="2 bowls",
                 nutrition_id=nutrition_id, parent_recipe_id=parent_id, servings=2,
+                comments="Best chilled overnight." if recipe_id == 55 else None,
             ))
         db.session.execute(db.insert(models.Ingredient).values(
             user_id=MEMBER, recipe_id=55, food_ingredient_id=MEMBER,
@@ -219,6 +220,7 @@ def test_personal_round_trip_preserves_all_tables_and_links(transfer_app: Flask)
     assert [nutrition[row["nutrition_id"]] for row in (primary, alternate)] == ["14.25", "28.50"]
     variation, base = restored["recipe"]
     assert variation["parent_recipe_id"] == base["id"]
+    assert base["comments"] == "Best chilled overnight."
     instructions = sorted(restored["recipe_instruction"], key=lambda row: row["ordinal"])
     assert [(row["user_id"], row["recipe_id"], row["text"]) for row in instructions] == [
         (MEMBER, base["id"], "Bring to a boil."),
@@ -262,6 +264,7 @@ def test_recipe_instruction_update_and_api_response_preserve_order(transfer_app:
 
     assert response.status_code == 200
     assert response.get_json()["instructions"] == ["Updated first step.", "Updated second step."]
+    assert response.get_json()["comments"] == "Best chilled overnight."
 
 
 def test_admin_can_export_and_restore_one_or_all_accounts(transfer_app: Flask) -> None:
@@ -422,11 +425,28 @@ def test_import_supports_legacy_version_one_without_recipe_instructions(transfer
     backup = _export(transfer_app)
     backup["version"] = 1
     del backup["recipe_instruction"]
+    for recipe in backup["recipe"]:
+        del recipe["comments"]
 
     response = transfer_app.test_client().post("/api/data/import", headers=_headers(), json=backup)
 
     assert response.status_code == 200, response.get_json()
     assert _export(transfer_app)["recipe_instruction"] == []
+    assert all(recipe["comments"] is None for recipe in _export(transfer_app)["recipe"])
+
+
+def test_import_supports_legacy_version_two_without_recipe_comments(transfer_app: Flask) -> None:
+    backup = _export(transfer_app)
+    backup["version"] = 2
+    for recipe in backup["recipe"]:
+        del recipe["comments"]
+
+    response = transfer_app.test_client().post("/api/data/import", headers=_headers(), json=backup)
+
+    assert response.status_code == 200, response.get_json()
+    restored = _export(transfer_app)
+    assert restored["recipe_instruction"]
+    assert all(recipe["comments"] is None for recipe in restored["recipe"])
 
 
 @pytest.mark.parametrize("problem,status", [

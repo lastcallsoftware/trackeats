@@ -245,6 +245,27 @@ def test_recipe_request_trims_and_validates_instruction_steps() -> None:
         )
 
 
+def test_recipe_request_trims_recipe_comments() -> None:
+    request = RecipeRequest(
+        name="Soup",
+        total_yield="2 bowls",
+        servings=2.0,
+        nutrition=NutritionRequest(serving_size_description="1 bowl"),
+        comments="  Best served hot.  ",
+    )
+
+    assert request.comments == "Best served hot."
+
+    empty_comments = RecipeRequest(
+        name="Soup",
+        total_yield="2 bowls",
+        servings=2.0,
+        nutrition=NutritionRequest(serving_size_description="1 bowl"),
+        comments="  ",
+    )
+    assert empty_comments.comments is None
+
+
 def test_recipe_from_schema_defaults_parent_recipe_id_to_none() -> None:
     request = RecipeRequest(
         cuisine="Italian",

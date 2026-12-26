@@ -236,6 +236,16 @@ export const RecipeDetailScreen: React.FC<RecipeDetailScreenProps> = ({
         />
       </View>
 
+      {recipe.comments?.trim() ? (
+        <>
+          <View style={styles.divider} />
+          <View style={styles.commentsSection}>
+            <Text style={styles.sectionTitle}>Comments</Text>
+            <Text style={styles.commentsText}>{recipe.comments}</Text>
+          </View>
+        </>
+      ) : null}
+
       {(recipe.instructions ?? []).length > 0 ? (
         <>
           <View style={styles.divider} />
@@ -346,6 +356,15 @@ const styles = StyleSheet.create({
   instructionsSection: {
     paddingHorizontal: 16,
     paddingVertical: 12,
+  },
+  commentsSection: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  commentsText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#444',
   },
   sectionTitle: {
     fontSize: 16,

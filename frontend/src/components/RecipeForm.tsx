@@ -109,6 +109,7 @@ const recipeSchema = z.object({
     price_per_serving: z.coerce.number().optional(),
     price_per_calorie: z.coerce.number().min(0, "Must be 0 or greater").optional().default(0),
     parent_recipe_id: z.number().nullish(),  // set when this recipe is a variation of another
+    comments: z.string().trim().max(5000, "Must be 5000 characters or fewer").default(""),
     instructionSteps: z.array(z.object({
         text: z.string().trim().min(1, "Step cannot be empty").max(2000, "Must be 2000 characters or fewer"),
     })).max(100, "Must have 100 steps or fewer").default([]),
@@ -163,6 +164,7 @@ function RecipeForm() {
         const { instructions, ...recipeValues } = initialRecipe;
         return {
             ...recipeValues,
+            comments: recipeValues.comments ?? "",
             instructionSteps: instructions.map((text) => ({ text })),
         };
     }, [initialRecipe]);
@@ -223,6 +225,7 @@ function RecipeForm() {
         const recipeToSave = {
             ...recipeData,
             instructions: instructionSteps.map((step) => step.text),
+            comments: data.comments.trim() || null,
             nutrition: normalizeNutritionForApi(data.nutrition),
             price: totalRecipePrice,
         };
@@ -1157,6 +1160,23 @@ function RecipeForm() {
                                         Add step
                                     </Button>
                                 </Stack>
+                            </Box>
+
+                            <Divider sx={{ my: 2 }} />
+                            <Box>
+                                <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                                    Comments
+                                </Typography>
+                                <TextField
+                                    label="General comments about this recipe"
+                                    {...register("comments")}
+                                    error={!!errors.comments}
+                                    helperText={errors.comments?.message}
+                                    inputProps={{ maxLength: 5000 }}
+                                    multiline
+                                    minRows={3}
+                                    fullWidth
+                                />
                             </Box>
 
                             {/* ── Save / Cancel ── */}

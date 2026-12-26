@@ -379,6 +379,7 @@ class RecipeRequest(BaseModel):
     price: float | None = None
     parent_recipe_id: int | None = None  # set when this recipe is a variation of another
     instructions: list[str] | None = None
+    comments: str | None = None
     # Ingredients (passed through to model layer as typed objects)
     ingredients: list[IngredientRequest] = Field(default_factory=_empty_ingredient_requests)
 
@@ -413,6 +414,16 @@ class RecipeRequest(BaseModel):
         if any(len(step) > 2000 for step in instructions):
             raise ValueError("instruction steps must be 2000 characters or fewer")
         return instructions
+
+    @field_validator("comments")
+    @classmethod
+    def validate_comments(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        comments = v.strip()
+        if len(comments) > 5000:
+            raise ValueError("comments must be 5000 characters or fewer")
+        return comments or None
 
     @field_validator("servings")
     @classmethod

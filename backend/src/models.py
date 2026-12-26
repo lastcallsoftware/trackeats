@@ -1529,6 +1529,7 @@ class Recipe(db.Model):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int | None] = mapped_column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    comments: Mapped[str | None] = mapped_column(db.Text, nullable=True)
     instructions: Mapped[list[RecipeInstruction]] = relationship(
         "RecipeInstruction",
         back_populates="recipe",
@@ -1569,6 +1570,8 @@ class Recipe(db.Model):
         self.size_g = recipe_request.size_g
         self.price = recipe_request.price
         self.parent_recipe_id = recipe_request.parent_recipe_id
+        if "comments" in recipe_request.model_fields_set:
+            self.comments = recipe_request.comments
 
         # Create nutrition record from nested schema
         if not self.nutrition:
@@ -1608,6 +1611,7 @@ class Recipe(db.Model):
             "nutrition": self.nutrition.json(),
             "price": self.price,
             "parent_recipe_id": self.parent_recipe_id,
+            "comments": self.comments,
             "instructions": [instruction.text for instruction in self.instructions],
             }
     

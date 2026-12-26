@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 from flask import Flask
+from flask.testing import FlaskClient
+from flask_jwt_extended import JWTManager, create_access_token
 
 import models
 import routes
@@ -15,13 +17,26 @@ from usda_fdc_importer import USDAFdcImporter
 @pytest.fixture
 def starter_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
     app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
+    app.config.update(
+        TESTING=True,
+        SQLALCHEMY_DATABASE_URI="sqlite:///:memory:",
+        JWT_SECRET_KEY="starter-food-test-secret-key-long-enough",
+    )
     models.db.init_app(app)
+    JWTManager(app)
     app.register_blueprint(routes.bp)
     monkeypatch.setattr(routes, "verify_jwt_in_request", lambda: None)
     monkeypatch.setattr(routes, "get_jwt", lambda: {"roles": ["admin"]})
     monkeypatch.setattr(routes, "_get_catalog_user_id", lambda: 5)
+    with app.app_context():
+        token = create_access_token(identity="5", additional_claims={"roles": ["admin"]})
+
+    class AuthenticatedTestClient(FlaskClient):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {token}"
+
+    app.test_client_class = AuthenticatedTestClient
     with app.app_context():
         models.db.create_all()
         for user_id in [5, 42]:

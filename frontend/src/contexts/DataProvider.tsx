@@ -214,6 +214,7 @@ export type IRecipe = {
     price_per_calorie: number
     parent_recipe_id?: number | null  // set when this recipe is a variation of another
     instructions: string[]
+    comments: string | null
 }
 
 export type IDailyLogItem = {
