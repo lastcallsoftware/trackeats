@@ -23,7 +23,7 @@ import {
     TABLE_PREFERENCES_DEBOUNCE_MS,
     toVisibilityState,
 } from "@/utils/constants";
-import { getFoodGroupLabel } from './FoodGroups';
+import { foodGroups, getFoodGroupLabel } from './FoodGroups';
 //import TruncatedCellWithTooltip from './TruncatedCellWithTooltip';
 import TruncatedCell from './TruncatedCell';
 import ColumnVisibilityPicker from './ColumnVisibilityPicker';
@@ -68,6 +68,7 @@ const foodColumns = [
             columnHelper.accessor("group", {
                 header: () => <span>Group</span>,
                 cell: info => getFoodGroupLabel(info.getValue()),
+                filterFn: 'equals',
                 size: 85,
             }),
             columnHelper.accessor("brand", {
@@ -493,6 +494,28 @@ const FoodsTable: React.FC<FoodsTableProps> = ({setSelectedRowId, pagination, se
             {/* Toolbar: search, admin starter filter and column visibility picker */}
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1, py: 0.75 }}>
                 <TextField
+                    select
+                    label="Food group"
+                    size="small"
+                    value={columnFilters.find(filter => filter.id === 'group')?.value ?? 'all'}
+                    disabled={bulkUpdating}
+                    sx={{ minWidth: 180 }}
+                    onChange={event => {
+                        const value = event.target.value
+                        setColumnFilters(previous => {
+                            const filters = previous.filter(filter => filter.id !== 'group')
+                            return value === 'all' ? filters : [...filters, { id: 'group', value }]
+                        })
+                        table.setPageIndex(0)
+                        setSelectedFoodIds?.(new Set())
+                    }}
+                >
+                    <MenuItem value="all">All groups</MenuItem>
+                    {foodGroups.filter(group => group.value !== "").map(group => (
+                        <MenuItem key={group.value} value={group.value}>{group.label}</MenuItem>
+                    ))}
+                </TextField>
+                <TextField
                     variant="outlined"
                     size="small"
                     fullWidth
@@ -519,12 +542,21 @@ const FoodsTable: React.FC<FoodsTableProps> = ({setSelectedRowId, pagination, se
                     select
                     label="Starter status"
                     size="small"
-                    value={columnFilters.length ? (columnFilters[0].value ? 'starter' : 'nonstarter') : 'all'}
+                    value={columnFilters.find(filter => filter.id === 'starter_food')?.value === true
+                        ? 'starter'
+                        : columnFilters.find(filter => filter.id === 'starter_food')?.value === false
+                            ? 'nonstarter'
+                            : 'all'}
                     disabled={bulkUpdating}
                     sx={{ minWidth: 170 }}
                     onChange={event => {
                         const value = event.target.value
-                        setColumnFilters(value === 'all' ? [] : [{ id: 'starter_food', value: value === 'starter' }])
+                        setColumnFilters(previous => {
+                            const filters = previous.filter(filter => filter.id !== 'starter_food')
+                            return value === 'all'
+                                ? filters
+                                : [...filters, { id: 'starter_food', value: value === 'starter' }]
+                        })
                         table.setPageIndex(0)
                         setSelectedFoodIds?.(new Set())
                     }}
