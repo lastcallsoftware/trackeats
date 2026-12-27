@@ -674,7 +674,11 @@ export const DataProvider: React.FC<{children: React.ReactNode}> = ({children}) 
         }
         try {
             await axios.delete<void>("/api/recipe/" + id)
-            setRecipes(prevItems => prevItems.filter(_item => _item.id != id));
+            setRecipes(prevItems => prevItems
+                .filter(item => item.id != id)
+                .map(item => item.parent_recipe_id === id
+                    ? { ...item, parent_recipe_id: null }
+                    : item));
         } catch(error) {
             handleError(error)
         }
