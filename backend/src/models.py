@@ -1,8 +1,8 @@
 from __future__ import annotations
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any
+from typing import Any, Literal
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from email_validator import validate_email
@@ -621,6 +621,7 @@ class Nutrition(db.Model):
 
     @staticmethod
     def get(user_id: int, nutrition_id: int) -> Nutrition | None:
+        _ = user_id
         nutrition = db.session.get(Nutrition, nutrition_id)
         return nutrition
 
@@ -692,7 +693,7 @@ class Nutrition(db.Model):
             user_id,
             NutritionRequest(serving_size_description=self.serving_size_description),
         )
-        for column in type(self).__table__.columns:
+        for column in inspect(Nutrition).columns:
             if column.name not in {"id", "user_id"}:
                 setattr(snapshot, column.name, getattr(self, column.name))
         return snapshot
@@ -1328,7 +1329,7 @@ class Food(db.Model):
             # so we read those values out into each kept Nutrition row instead of
             # deleting and recreating everything.
             existing_by_id: dict[int, FoodServing] = {
-                alt.id: alt for alt in (food_dao.nutrition_alternatives or []) if alt.id is not None
+                alt.id: alt for alt in (food_dao.nutrition_alternatives or [])
             }
             existing_primary = next(
                 (alt for alt in (food_dao.nutrition_alternatives or []) if alt.is_primary), None
@@ -1343,24 +1344,30 @@ class Food(db.Model):
             else:
                 # Back-compat: no alternatives provided, preserve the existing primary
                 # serving row (or create one below) with the submitted primary Nutrition.
+                existing_serving_value = (
+                    getattr(existing_primary, "serving_value", None) if existing_primary else None
+                )
+                existing_serving_unit = (
+                    getattr(existing_primary, "serving_unit", None) if existing_primary else None
+                )
+                existing_serving_unit_kind = (
+                    getattr(existing_primary, "serving_unit_kind", None) if existing_primary else None
+                )
+                serving_unit_kind: Literal["solid", "liquid"] = (
+                    existing_serving_unit_kind
+                    if existing_serving_unit_kind in ("solid", "liquid")
+                    else ("solid" if food.unit_type == "solid" else "liquid")
+                )
                 submitted_alts = [
                     NutritionAlternativeRequest(
                         id=existing_primary.id if existing_primary else None,
-                        serving_value=(
-                            existing_primary.serving_value
-                            if existing_primary and existing_primary.serving_value is not None
-                            else 1.0
-                        ),
+                        serving_value=existing_serving_value if existing_serving_value is not None else 1.0,
                         serving_unit=(
-                            existing_primary.serving_unit
-                            if existing_primary and existing_primary.serving_unit is not None
+                            existing_serving_unit
+                            if existing_serving_unit is not None
                             else (food.nutrition.serving_size_description or "serving")
                         ),
-                        serving_unit_kind=(
-                            existing_primary.serving_unit_kind
-                            if existing_primary and existing_primary.serving_unit_kind is not None
-                            else food.unit_type
-                        ),
+                        serving_unit_kind=serving_unit_kind,
                         ordinal=0,
                         is_primary=True,
                         nutrition=food.nutrition,
@@ -1467,6 +1474,7 @@ class Food(db.Model):
         of truth for a Food's nutrition, so no manual Nutrition cleanup is
         required here.
         """
+        _ = user_id
         try:
             # Get the Food record
             food_dao = db.session.get(Food, food_id)
@@ -1514,6 +1522,18 @@ class RecipeInstruction(db.Model):
     text: Mapped[str] = mapped_column(db.String(2000), nullable=False)
 
     recipe: Mapped["Recipe"] = relationship("Recipe", back_populates="instructions")
+
+    def __init__(
+        self,
+        user_id: int,
+        recipe_id: int,
+        ordinal: int,
+        text: str,
+    ) -> None:
+        self.user_id = user_id
+        self.recipe_id = recipe_id
+        self.ordinal = ordinal
+        self.text = text
 
 
 class Recipe(db.Model):
@@ -2436,12 +2456,41 @@ class FoodServing(db.Model):
     nutrition_id: Mapped[int] = mapped_column(db.Integer, db.ForeignKey("nutrition.id"), nullable=False)
     serving_value: Mapped[float] = mapped_column(db.Float, nullable=False)
     serving_unit: Mapped[str] = mapped_column(db.String(50), nullable=False)
-    serving_unit_kind: Mapped[str] = mapped_column(db.Enum("solid", "liquid", name="serving_unit_kind_enum"), nullable=False)
+    serving_unit_kind: Mapped[Literal["solid", "liquid"]] = mapped_column(
+        db.Enum("solid", "liquid", name="serving_unit_kind_enum"),
+        nullable=False,
+    )
     ordinal: Mapped[int] = mapped_column(db.Integer, nullable=False, default=0)
     is_primary: Mapped[bool] = mapped_column(db.Boolean, nullable=False, default=False)
 
     food: Mapped[Food] = relationship("Food", back_populates="nutrition_alternatives")
     nutrition: Mapped[Nutrition] = relationship("Nutrition")
+
+    def __init__(
+        self,
+        user_id: int | None = None,
+        food_id: int | None = None,
+        nutrition_id: int | None = None,
+        serving_value: float | None = None,
+        serving_unit: str | None = None,
+        serving_unit_kind: Literal["solid", "liquid"] | None = None,
+        ordinal: int = 0,
+        is_primary: bool = False,
+    ) -> None:
+        if user_id is not None:
+            self.user_id = user_id
+        if food_id is not None:
+            self.food_id = food_id
+        if nutrition_id is not None:
+            self.nutrition_id = nutrition_id
+        if serving_value is not None:
+            self.serving_value = serving_value
+        if serving_unit is not None:
+            self.serving_unit = serving_unit
+        if serving_unit_kind is not None:
+            self.serving_unit_kind = serving_unit_kind
+        self.ordinal = ordinal
+        self.is_primary = is_primary
 
     # Conversion factors to grams (for solid units) or milliliters (for liquid units)
     _SOLID_TO_G = {
