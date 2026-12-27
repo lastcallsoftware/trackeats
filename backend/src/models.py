@@ -1659,6 +1659,20 @@ class Recipe(db.Model):
 
 
     @staticmethod
+    def get_using_food(user_id: int, food_id: int) -> list[str]:
+        recipe_names = db.session.scalars(
+            db.select(Recipe.name)
+            .join(Ingredient, Ingredient.recipe_id == Recipe.id)
+            .where(Recipe.user_id == user_id)
+            .where(Ingredient.user_id == user_id)
+            .where(Ingredient.food_ingredient_id == food_id)
+            .distinct()
+            .order_by(Recipe.name)
+        ).all()
+        return list(recipe_names)
+
+
+    @staticmethod
     def add_from_schema(user_id: int, recipe_request: RecipeRequest, keylists: dict[str,dict[int,int]] | None = None) -> Recipe:
         """Add a Recipe from a validated RecipeRequest schema."""
         try:

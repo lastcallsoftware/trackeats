@@ -121,6 +121,7 @@ def test_food_crud_endpoints(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(routes.Food, "get_all_for_users", staticmethod(_get_all_for_users))
     monkeypatch.setattr(routes.Food, "get_for_users", staticmethod(lambda user_ids, food_id: _get_food(user_ids[0], food_id)))
     monkeypatch.setattr(routes.Food, "get", staticmethod(_get_food))
+    monkeypatch.setattr(routes.Recipe, "get_using_food", staticmethod(lambda user_id, food_id: []))
     monkeypatch.setattr(routes.Food, "add", staticmethod(_add_food))
     monkeypatch.setattr(routes.Food, "update", staticmethod(_update_food))
 
@@ -168,6 +169,31 @@ def test_food_crud_endpoints(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPa
     assert delete_status == 200
     assert delete_resp.get_json()["msg"] == "Food record deleted"
     assert len(deleted) == 1
+
+
+def test_delete_food_names_recipes_that_use_it(
+    bare_flask_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deleted: list[object] = []
+    _mock_session(monkeypatch, deleted=deleted)
+    monkeypatch.setattr(routes, "get_jwt", lambda: cast(dict[str, Any], {}))
+    monkeypatch.setattr(routes, "_get_effective_food_owner_id", lambda: 1)
+    monkeypatch.setattr(routes.Food, "get", staticmethod(lambda user_id, food_id: _JsonDao({"id": food_id})))
+    monkeypatch.setattr(
+        routes.Recipe,
+        "get_using_food",
+        staticmethod(lambda user_id, food_id: ["Breakfast Bowl", "Dinner Stew"]),
+    )
+
+    with bare_flask_app.test_request_context("/api/food/5", method="DELETE"):
+        resp, status = _as_response_status(_unwrap(routes.delete_food)(5))
+
+    assert status == 400
+    assert resp.get_json() == {
+        "msg": "Cannot remove this food because it is used by: Breakfast Bowl, Dinner Stew"
+    }
+    assert deleted == []
 
 
 def test_recipe_crud_and_ingredients_get(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

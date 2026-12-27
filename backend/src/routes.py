@@ -1650,10 +1650,15 @@ def delete_food(food_id:int):
             # Get the specified Food record
             food = Food.get(owner_id, food_id)
 
+            using_recipe_names = Recipe.get_using_food(owner_id, food_id)
+            if using_recipe_names:
+                msg = f"Cannot remove this food because it is used by: {', '.join(using_recipe_names)}"
+                return jsonify({"msg": msg}), 400
+
             # Delete the Food record
             db.session.delete(food)
     except IntegrityError as e:
-        msg = "This item is referenced by another Recipe and cannot be removed"
+        msg = "This food is still referenced by another recipe and cannot be removed"
         logging.error(f"Food deletion failed due to foreign key constraint: {str(e)}")
         return jsonify({"msg": msg}), 400
     except Exception as e:
