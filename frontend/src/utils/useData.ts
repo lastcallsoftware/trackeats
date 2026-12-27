@@ -87,6 +87,7 @@ export class DailyLogItem implements IDailyLogItem {
         return `${year}-${month}-${day}`;
     })(); // today as local "YYYY-MM-DD"
     recipe_id: number | null = null;
+    recipe_name: string | null = null;
     food_id: number | null = null;
     servings = 1;
     price?: number = undefined;

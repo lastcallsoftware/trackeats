@@ -501,39 +501,11 @@ class DailyLogItemRequest(BaseModel):
 
 class DailyLogItemUpdateRequest(BaseModel):
     """Validate a daily log item update request."""
-    recipe_id: int | None = None
-    food_id: int | None = None
-    food_serving_id: int | None = None
+    model_config = {"extra": "forbid"}
+
     servings: float
     date: str | None = None
     notes: str | None = None
-
-    @field_validator("recipe_id")
-    @classmethod
-    def validate_recipe_id(cls, v: int | None) -> int | None:
-        if v is None:
-            return v
-        if v <= 0:
-            raise ValueError("recipe_id must be greater than 0")
-        return v
-
-    @field_validator("food_id")
-    @classmethod
-    def validate_food_id(cls, v: int | None) -> int | None:
-        if v is None:
-            return v
-        if v <= 0:
-            raise ValueError("food_id must be greater than 0")
-        return v
-
-    @field_validator("food_serving_id")
-    @classmethod
-    def validate_food_serving_id(cls, v: int | None) -> int | None:
-        if v is None:
-            return v
-        if v <= 0:
-            raise ValueError("food_serving_id must be greater than 0")
-        return v
 
     @field_validator("date")
     @classmethod
@@ -552,14 +524,6 @@ class DailyLogItemUpdateRequest(BaseModel):
         if v <= 0:
             raise ValueError("servings must be greater than 0")
         return v
-
-    @model_validator(mode="after")
-    def validate_at_most_one_source(self) -> "DailyLogItemUpdateRequest":
-        if self.recipe_id is not None and self.food_id is not None:
-            raise ValueError("recipe_id and food_id cannot both be provided")
-        if self.food_serving_id is not None and self.recipe_id is not None:
-            raise ValueError("food_serving_id cannot be provided with recipe_id")
-        return self
 
 
 ##############################

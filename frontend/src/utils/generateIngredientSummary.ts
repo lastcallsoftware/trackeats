@@ -289,5 +289,7 @@ export function generateIngredientSummary(
         ? ` (${oz.toFixed(1)} oz/${g.toFixed(1)} g)`
         : "";
 
-    return `${unitLine} ${name}${weightStr}`.trim();
+    const brandStr = food?.brand?.trim() ? ` [${food.brand.trim()}]` : "";
+
+    return `${unitLine} ${name}${brandStr}${weightStr}`.trim();
 }

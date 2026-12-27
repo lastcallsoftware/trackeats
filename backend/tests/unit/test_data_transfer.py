@@ -87,7 +87,8 @@ def transfer_app(monkeypatch: pytest.MonkeyPatch) -> Iterator[Flask]:
         ))
         db.session.execute(db.insert(models.DailyLogItem).values(
             user_id=MEMBER, date=date(2026, 1, 2), food_id=MEMBER,
-            nutrition_id=103, notes="Historical snapshot", ordinal=8, servings=4, price=1.25,
+            nutrition_id=103, original_nutrition_id=103, original_servings=4,
+            original_price=1.25, notes="Historical snapshot", ordinal=8, servings=4, price=1.25,
         ))
         db.session.execute(db.insert(models.Preferences).values(
             user_id=MEMBER, context="foods.columns", preferences={"visible": ["name", "brand"]},
@@ -449,6 +450,30 @@ def test_import_supports_legacy_version_two_without_recipe_comments(transfer_app
     assert all(recipe["comments"] is None for recipe in restored["recipe"])
 
 
+def test_import_supports_legacy_version_three_without_log_snapshots(transfer_app: Flask) -> None:
+    models.db.session.execute(models.db.insert(models.DailyLogItem).values(
+        user_id=MEMBER, date=date(2026, 1, 3), recipe_id=55, recipe_name="Base recipe",
+        nutrition_id=102, original_nutrition_id=102, original_servings=1,
+        original_price=0, servings=1, ordinal=9, price=0,
+    ))
+    models.db.session.commit()
+    backup = _export(transfer_app)
+    backup["version"] = 3
+    for item in backup["daily_log_item"]:
+        item.pop("recipe_name")
+        item.pop("original_servings")
+        item.pop("original_price")
+        item.pop("original_nutrition_id")
+
+    response = transfer_app.test_client().post("/api/data/import", headers=_headers(), json=backup)
+
+    assert response.status_code == 200, response.get_json()
+    restored = _export(transfer_app)
+    recipe_log = next(item for item in restored["daily_log_item"] if item["recipe_id"] is not None)
+    assert recipe_log["recipe_name"] == "Base recipe"
+    assert recipe_log["original_nutrition_id"] != recipe_log["nutrition_id"]
+
+
 @pytest.mark.parametrize("problem,status", [
     ("version", 422),
     ("missing section", 422),
@@ -465,7 +490,9 @@ def test_failed_import_leaves_every_row_intact(transfer_app: Flask, problem: str
     backup = _export(transfer_app)
     if problem == "external dependency":
         models.db.session.execute(models.db.insert(models.DailyLogItem).values(
-            user_id=OTHER, date=date(2026, 1, 2), food_id=MEMBER, servings=1, ordinal=0,
+            user_id=OTHER, date=date(2026, 1, 2), food_id=MEMBER, servings=1,
+            nutrition_id=103, original_nutrition_id=103,
+            original_servings=1, original_price=0, price=0, ordinal=0,
         ))
         models.db.session.commit()
 

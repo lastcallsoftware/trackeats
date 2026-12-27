@@ -1,6 +1,7 @@
 """Verify that renaming the serving table preserves records and foreign keys."""
 
 import importlib.util
+from datetime import date
 from pathlib import Path
 
 from alembic.migration import MigrationContext
@@ -88,3 +89,78 @@ def test_food_serving_ownership_migration_backfills_and_enforces_owner() -> None
             migration.downgrade()
             assert "user_id" not in {column["name"] for column in sa.inspect(connection).get_columns("food_serving")}
             assert connection.execute(sa.text('SELECT id, food_id FROM food_serving ORDER BY id')).all() == [(3, 7), (4, 8)]
+
+
+def test_daily_log_history_migration_detaches_recipe_and_backfills_snapshots() -> None:
+    path = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "9b7d2c4e6f80_snapshot_daily_log_source.py"
+    spec = importlib.util.spec_from_file_location("daily_log_history_migration", path)
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    metadata = sa.MetaData()
+    user = sa.Table("user", metadata, sa.Column("id", sa.Integer, primary_key=True))
+    nutrition = sa.Table(
+        "nutrition", metadata,
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("user_id", sa.Integer, nullable=False),
+        sa.Column("serving_size_description", sa.String(50), nullable=False),
+        sa.Column("calories", sa.Numeric(7, 2), nullable=False),
+    )
+    recipe = sa.Table(
+        "recipe", metadata,
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("name", sa.String(50), nullable=False),
+    )
+    daily_log_item = sa.Table(
+        "daily_log_item", metadata,
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("user_id", sa.Integer, nullable=False),
+        sa.Column("date", sa.Date, nullable=False),
+        sa.Column("recipe_id", sa.Integer, sa.ForeignKey("recipe.id")),
+        sa.Column("nutrition_id", sa.Integer, sa.ForeignKey("nutrition.id")),
+        sa.Column("servings", sa.Float, nullable=False),
+        sa.Column("ordinal", sa.Integer, nullable=False),
+        sa.Column("price", sa.Float),
+    )
+    engine = sa.create_engine("sqlite:///:memory:")
+    with engine.begin() as connection:
+        connection.execute(sa.text("PRAGMA foreign_keys=ON"))
+        metadata.create_all(connection)
+        connection.execute(user.insert().values(id=1))
+        connection.execute(nutrition.insert().values(
+            id=10, user_id=1, serving_size_description="1 cup", calories=40,
+        ))
+        connection.execute(recipe.insert().values(id=20, name="Old smoothie"))
+        connection.execute(daily_log_item.insert().values(
+            id=30, user_id=1, date=date(2026, 1, 1), recipe_id=20, nutrition_id=10,
+            servings=1.5, ordinal=0, price=6.0,
+        ))
+
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+
+        migrated = sa.Table("daily_log_item", sa.MetaData(), autoload_with=connection)
+        entry = connection.execute(sa.select(migrated)).mappings().one()
+        assert entry["recipe_name"] == "Old smoothie"
+        assert entry["original_servings"] == 1.5
+        assert entry["original_price"] == 6.0
+        assert entry["original_nutrition_id"] != entry["nutrition_id"]
+        foreign_keys = sa.inspect(connection).get_foreign_keys("daily_log_item")
+        assert all(fk["referred_table"] != "recipe" for fk in foreign_keys)
+        assert any(
+            fk["constrained_columns"] == ["original_nutrition_id"]
+            and fk["referred_table"] == "nutrition"
+            for fk in foreign_keys
+        )
+
+        connection.execute(recipe.delete().where(recipe.c.id == 20))
+        assert connection.execute(
+            sa.select(migrated.c.recipe_id, migrated.c.recipe_name).where(migrated.c.id == 30)
+        ).one() == (20, "Old smoothie")
+
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+        legacy = sa.Table("daily_log_item", sa.MetaData(), autoload_with=connection)
+        assert "recipe_name" not in legacy.c
+        assert connection.execute(sa.select(legacy.c.recipe_id)).scalar_one() is None

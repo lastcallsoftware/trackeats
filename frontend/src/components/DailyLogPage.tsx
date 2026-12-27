@@ -83,7 +83,8 @@ type DailyLogEntryFormProps = {
     entry: IDailyLogItem;
     selectedFood?: IFood;
     selectedEntryLabel: string | null;
-    onOpenEntryPicker: () => void;
+    sourceEditable: boolean;
+    onOpenEntryPicker?: () => void;
     onEntryChange: (updater: (prev: IDailyLogItem) => IDailyLogItem) => void;
     onIncrementServings: () => void;
     onDecrementServings: () => void;
@@ -97,6 +98,7 @@ function DailyLogEntryForm({
     entry,
     selectedFood,
     selectedEntryLabel,
+    sourceEditable,
     onOpenEntryPicker,
     onEntryChange,
     onIncrementServings,
@@ -120,16 +122,18 @@ function DailyLogEntryForm({
                     sx={{ minWidth: 150 }}
                     disabled={readOnly}
                 />
-                <Box sx={{ minWidth: 260, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-                    <Button
-                        variant="outlined"
-                        onClick={onOpenEntryPicker}
-                        sx={{ justifyContent: 'flex-start', textTransform: 'none' }}
-                        disabled={readOnly}
-                    >
-                        {selectedEntryLabel ?? 'Select Food or Recipe'}
-                    </Button>
-                </Box>
+                {sourceEditable && (
+                    <Box sx={{ minWidth: 260, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                        <Button
+                            variant="outlined"
+                            onClick={onOpenEntryPicker}
+                            sx={{ justifyContent: 'flex-start', textTransform: 'none' }}
+                            disabled={readOnly}
+                        >
+                            {selectedEntryLabel ?? 'Select Food or Recipe'}
+                        </Button>
+                    </Box>
+                )}
                 <TextField
                     label="Servings"
                     type="number"
@@ -170,7 +174,7 @@ function DailyLogEntryForm({
                         },
                     }}
                 />
-                {entry.food_id != null && servingAlternatives.length > 1 && (
+                {sourceEditable && entry.food_id != null && servingAlternatives.length > 1 && (
                     <TextField
                         select
                         label="Serving Size"
@@ -306,7 +310,9 @@ function DailyLogPage() {
             return foods.find(f => f.id === entry.food_id)?.name ?? `Food ${entry.food_id}`;
         }
         if (entry.recipe_id != null) {
-            return recipes.find(r => r.id === entry.recipe_id)?.name ?? `Recipe ${entry.recipe_id}`;
+            return entry.recipe_name
+                ?? recipes.find(r => r.id === entry.recipe_id)?.name
+                ?? `Recipe ${entry.recipe_id}`;
         }
         return null;
     };
@@ -489,7 +495,7 @@ function DailyLogPage() {
         date: toISODate(anchorDate),
     }));
     const [showPickerDialog, setShowPickerDialog] = useState(false);
-    const [pickerTarget, setPickerTarget] = useState<'add' | 'edit' | null>(null);
+    const [pickerTarget, setPickerTarget] = useState<'add' | null>(null);
     const [pickerSource, setPickerSource] = useState<EntrySource>('recipe');
     const [pickerSelectedRowId, setPickerSelectedRowId] = useState<number | null>(null);
 
@@ -510,9 +516,9 @@ function DailyLogPage() {
         return { ...entry, recipe_id: selectedId, food_id: null, food_serving_id: null };
     };
 
-    const openEntryPicker = (target: 'add' | 'edit', entry: IDailyLogItem) => {
+    const openEntryPicker = (entry: IDailyLogItem) => {
         const source = getEntrySource(entry);
-        setPickerTarget(target);
+        setPickerTarget('add');
         setPickerSource(source);
         setPickerSelectedRowId(getSelectedEntryId(entry));
         setShowPickerDialog(true);
@@ -526,8 +532,6 @@ function DailyLogPage() {
     const confirmEntryPicker = () => {
         if (pickerTarget === 'add') {
             setAddForm(prev => applyPickedEntry(prev, pickerSource, pickerSelectedRowId));
-        } else if (pickerTarget === 'edit') {
-            setEditForm(prev => (prev ? applyPickedEntry(prev, pickerSource, pickerSelectedRowId) : prev));
         }
         closeEntryPicker();
     };
@@ -580,21 +584,7 @@ function DailyLogPage() {
     const handleEditOpen = () => {
         if (!canWrite) return;
         if (!selectedItem) return;
-        const food = selectedItem.food_id != null
-            ? foods.find(f => f.id === selectedItem.food_id)
-            : undefined;
-        // DailyLogItem snapshots nutrition instead of persisting food_serving_id,
-        // so match the stored serving_size_description when opening Edit.
-        const matchedAlt = food?.nutrition_alternatives?.find(
-            a => a.nutrition.serving_size_description === selectedItem.nutrition?.serving_size_description
-        );
-        const primaryAlt = food?.nutrition_alternatives?.find(a => a.is_primary);
-        setEditForm({
-            ...selectedItem,
-            food_serving_id: selectedItem.food_id != null
-                ? (matchedAlt?.id ?? primaryAlt?.id ?? null)
-                : null,
-        });
+        setEditForm({ ...selectedItem });
         setShowEditForm(true);
     };
 
@@ -709,7 +699,8 @@ function DailyLogPage() {
                             entry={addForm}
                             selectedFood={addForm.food_id != null ? foods.find(f => f.id === addForm.food_id) : undefined}
                             selectedEntryLabel={resolveDailyLogEntryLabel(addForm)}
-                            onOpenEntryPicker={() => openEntryPicker('add', addForm)}
+                            sourceEditable
+                            onOpenEntryPicker={() => openEntryPicker(addForm)}
                             onEntryChange={(updater) => setAddForm(prev => updater(prev))}
                             onIncrementServings={incrementAddServings}
                             onDecrementServings={decrementAddServings}
@@ -724,9 +715,8 @@ function DailyLogPage() {
                         <DailyLogEntryForm
                             title="Edit Entry"
                             entry={editForm}
-                            selectedFood={editForm.food_id != null ? foods.find(f => f.id === editForm.food_id) : undefined}
                             selectedEntryLabel={resolveDailyLogEntryLabel(editForm)}
-                            onOpenEntryPicker={() => openEntryPicker('edit', editForm)}
+                            sourceEditable={false}
                             onEntryChange={(updater) => setEditForm(prev => (prev ? updater(prev) : prev))}
                             onIncrementServings={incrementEditServings}
                             onDecrementServings={decrementEditServings}

@@ -42,7 +42,9 @@ export function DailyLogListView({ items, onEdit, onDelete }: DailyLogListViewPr
     const label = item.food_id !== null
       ? (foodNameById.get(item.food_id) ?? `Food #${item.food_id}`)
       : (item.recipe_id !== null
-        ? (recipeNameById.get(item.recipe_id) ?? `Recipe #${item.recipe_id}`)
+        ? (item.recipe_name
+          ?? recipeNameById.get(item.recipe_id)
+          ?? `Recipe #${item.recipe_id}`)
         : 'Unknown item')
 
     // Extract calories from item.nutrition, default to '—' if not available

@@ -74,7 +74,9 @@ export function DailyLogScreen(): React.ReactElement {
     ? editingEntry.food_id !== null
       ? (foodNameById.get(editingEntry.food_id) ?? `Food #${editingEntry.food_id}`)
       : (editingEntry.recipe_id !== null
-        ? (recipeNameById.get(editingEntry.recipe_id) ?? `Recipe #${editingEntry.recipe_id}`)
+        ? (editingEntry.recipe_name
+          ?? recipeNameById.get(editingEntry.recipe_id)
+          ?? `Recipe #${editingEntry.recipe_id}`)
         : 'Unknown item')
     : ''
 

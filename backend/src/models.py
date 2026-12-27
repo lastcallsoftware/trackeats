@@ -536,20 +536,9 @@ class Nutrition(db.Model):
     viewed.  We just have to remember to recalculate and re-store the Nutrition
     data when necessary, such as when a Recipe's ingredients change.
 
-    The Food, Recipe and DailyLogItem tables each have a 1-to-1 relationship with the
-    Nutrition table.  Note that technically, the Nutrition record is the parent
-    record in these relationships.  That is, instead of the Nutrition record having
-    the ID of an associated Food, Recipe, or DailyLogItem record, those records have the
-    ID of an associated Nutrition record.  This is because the Nutrition record is 
-    reused -- it can't have foreign key relationships on all three of those tables,
-    so we do it the other way around.
-
-    This has one convenient side effect, which is that we can configure SQLAlchemy
-    for "cascade deletes".  So when we delete a Food, Recipe or DailyLogItem record,
-    the ORM layer also automatically deletes the associated Nutrition record
-    without any coding on our part.  It can do this because the "child" record in
-    these relationships (Food/Recipe/DailyLogItem) has the ID of the "parent"
-    Nutrition record.
+    Food and Recipe point to Nutrition records containing their current values.
+    DailyLogItem points to both its current scaled snapshot and an independent
+    original snapshot used to adjust servings without looking up the source.
     """
     __tablename__ = "nutrition"
 
@@ -695,6 +684,18 @@ class Nutrition(db.Model):
         self.serving_size_imperial = zero
         self.serving_size_metric = zero
         return self
+
+
+    def copy_snapshot(self, user_id: int) -> Nutrition:
+        """Create an independent copy so later edits to the source cannot alter this snapshot."""
+        snapshot = Nutrition(
+            user_id,
+            NutritionRequest(serving_size_description=self.serving_size_description),
+        )
+        for column in type(self).__table__.columns:
+            if column.name not in {"id", "user_id"}:
+                setattr(snapshot, column.name, getattr(self, column.name))
+        return snapshot
 
 
 ##############################
@@ -1644,6 +1645,20 @@ class Recipe(db.Model):
 
 
     @staticmethod
+    def get_using_recipe(user_id: int, recipe_id: int) -> list[str]:
+        recipe_names = db.session.scalars(
+            db.select(Recipe.name)
+            .join(Ingredient, Ingredient.recipe_id == Recipe.id)
+            .where(Recipe.user_id == user_id)
+            .where(Ingredient.user_id == user_id)
+            .where(Ingredient.recipe_ingredient_id == recipe_id)
+            .distinct()
+            .order_by(Recipe.name)
+        ).all()
+        return list(recipe_names)
+
+
+    @staticmethod
     def add_from_schema(user_id: int, recipe_request: RecipeRequest, keylists: dict[str,dict[int,int]] | None = None) -> Recipe:
         """Add a Recipe from a validated RecipeRequest schema."""
         try:
@@ -1998,11 +2013,13 @@ class DailyLogItem(db.Model):
     food or recipe consumed.
 
     Either recipe_id OR food_id is set on any given row -- never both.
-    This mirrors the Ingredient pattern for food_ingredient_id/recipe_ingredient_id.
+    recipe_id is a historical identifier, not a foreign key, so deleting a
+    recipe cannot invalidate its daily log entries.
 
     Fields:
       date         - the calendar date the item was consumed
-      recipe_id    - the Recipe that was consumed (mutually exclusive with food_id)
+      recipe_id    - historical ID of the consumed recipe (mutually exclusive with food_id)
+      recipe_name  - recipe name captured at log time
       food_id      - the Food that was consumed (mutually exclusive with recipe_id)
       servings     - how many servings were consumed
       price        - denormalized total price for this consumed quantity,
@@ -2013,6 +2030,8 @@ class DailyLogItem(db.Model):
       nutrition_id - a Nutrition snapshot taken at log time, scaled by
                      servings consumed.  Stored so that later edits to the
                      Recipe or Food do not alter the historical record.
+      original_*   - the source nutrition/price snapshot and its serving basis
+                     at log time, used for later serving adjustments.
 
     The nutrition snapshot is the recipe's (or food's) per-serving nutrition
     multiplied by servings consumed.  Summing snapshots across all rows for a
@@ -2027,13 +2046,25 @@ class DailyLogItem(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     date: Mapped[datetime.date] = mapped_column(db.Date, nullable=False, index=True)
-    recipe_id: Mapped[int | None] = mapped_column(db.Integer, db.ForeignKey("recipe.id"), nullable=True)
+    recipe_id: Mapped[int | None] = mapped_column(db.Integer, nullable=True)
+    recipe_name: Mapped[str | None] = mapped_column(db.String(50), nullable=True)
     food_id: Mapped[int | None] = mapped_column(db.Integer, db.ForeignKey("food.id"), nullable=True)
     servings: Mapped[float] = mapped_column(db.Float, nullable=False)
     ordinal: Mapped[int] = mapped_column(db.Integer, nullable=False)
     notes: Mapped[str | None] = mapped_column(db.String(200), nullable=True)
     nutrition_id: Mapped[int | None] = mapped_column(db.Integer, db.ForeignKey("nutrition.id"), nullable=True)
-    nutrition: Mapped["Nutrition | None"] = relationship("Nutrition")
+    nutrition: Mapped["Nutrition | None"] = relationship("Nutrition", foreign_keys=[nutrition_id])
+    original_nutrition_id: Mapped[int | None] = mapped_column(
+        db.Integer,
+        db.ForeignKey("nutrition.id"),
+        nullable=True,
+    )
+    original_nutrition: Mapped["Nutrition | None"] = relationship(
+        "Nutrition",
+        foreign_keys=[original_nutrition_id],
+    )
+    original_servings: Mapped[float] = mapped_column(db.Float, nullable=False)
+    original_price: Mapped[float] = mapped_column(db.Float, nullable=False)
     price: Mapped[float | None] = mapped_column(db.Float, default=0, nullable=True)
 
     def __init__(
@@ -2059,10 +2090,10 @@ class DailyLogItem(db.Model):
         return str(vars(self))
 
     @staticmethod
-    def calculate_price(recipe_price: float | None, recipe_servings: float, consumed_servings: float) -> float:
-        if not recipe_price or recipe_servings <= 0:
+    def calculate_price(source_price: float | None, source_servings: float, consumed_servings: float) -> float:
+        if not source_price or source_servings <= 0:
             return 0.0
-        return round((recipe_price / recipe_servings) * consumed_servings, 2)
+        return round((source_price / source_servings) * consumed_servings, 2)
 
     def json(self) -> dict[str, Any]:
         return {
@@ -2070,6 +2101,7 @@ class DailyLogItem(db.Model):
             "user_id": self.user_id,
             "date": self.date.isoformat(),
             "recipe_id": self.recipe_id,
+            "recipe_name": self.recipe_name,
             "food_id": self.food_id,
             "servings": self.servings,
             "ordinal": self.ordinal,
@@ -2158,13 +2190,20 @@ class DailyLogItem(db.Model):
     def add_from_schema(user_id: int, log_request: DailyLogItemRequest) -> DailyLogItem:
         """Add a DailyLogItem from a validated DailyLogItemRequest schema."""
         date = datetime.date.fromisoformat(log_request.date.strip())
+        recipe_name: str | None = None
 
         if log_request.recipe_id is not None:
             # Recipe path: look up the Recipe and get its nutrition
             source_dao = Recipe.get(user_id, log_request.recipe_id)
+            recipe_name = source_dao.name
             source_nutrition_dao = db.session.get(Nutrition, source_dao.nutrition_id)
             if not source_nutrition_dao:
                 raise ValueError(f"Nutrition record for Recipe {log_request.recipe_id} not found")
+            source_servings = source_dao.servings
+            if source_servings <= 0:
+                raise ValueError(f"Recipe {log_request.recipe_id} must have servings greater than 0")
+            source_price = source_dao.price
+            source_modifier = (1.0 / source_servings) if source_servings else 0
             entry_price = DailyLogItem.calculate_price(source_price, source_servings, log_request.servings)
         else:
             # Food path: look up the Food and resolve the selected (or primary) serving
@@ -2178,8 +2217,10 @@ class DailyLogItem(db.Model):
                 raise ValueError(f"Nutrition record for Food {log_request.food_id} not found")
             # Food nutrition is already per serving; do not divide by food.servings.
             source_modifier = 1.0
+            source_servings = 1.0
+            source_price = source_dao.price_per_serving_for(selected_serving)
             entry_price = round(
-                source_dao.price_per_serving_for(selected_serving) * log_request.servings,
+                source_price * log_request.servings,
                 2,
             )
 
@@ -2189,7 +2230,9 @@ class DailyLogItem(db.Model):
             NutritionRequest(serving_size_description=source_nutrition_dao.serving_size_description),
         )
         snapshot.sum(source_nutrition_dao, log_request.servings, source_modifier)
+        original_snapshot = source_nutrition_dao.copy_snapshot(user_id)
         db.session.add(snapshot)
+        db.session.add(original_snapshot)
         db.session.flush()
 
         ordinal = db.session.scalar(
@@ -2199,6 +2242,10 @@ class DailyLogItem(db.Model):
         ) or 0
 
         log_dao = DailyLogItem(user_id, log_request, ordinal=ordinal, nutrition_id=snapshot.id)
+        log_dao.recipe_name = recipe_name
+        log_dao.original_nutrition_id = original_snapshot.id
+        log_dao.original_servings = source_servings
+        log_dao.original_price = source_price or 0
         log_dao.price = entry_price
         db.session.add(log_dao)
         db.session.flush()
@@ -2215,25 +2262,19 @@ class DailyLogItem(db.Model):
             update_request.servings,
             update_request.notes,
             update_request.date,
-            update_request.recipe_id,
-            update_request.food_id,
-            update_request.food_serving_id,
         )
 
     @staticmethod
     def update(user_id: int, log_id: int, servings: float,
                notes: str | None = None,
-               date: str | None = None,
-               recipe_id: int | None = None,
-               food_id: int | None = None,
-               food_serving_id: int | None = None) -> DailyLogItem:
+               date: str | None = None) -> DailyLogItem:
         """
-        Update the date and/or food/recipe and/or servings and/or notes on an existing DailyLogItem entry.
-
-        Rebuilds the Nutrition snapshot in-place rather than diffing old vs
-        new values -- simpler and less error-prone.
+        Update an entry without looking up its source. Serving changes use the
+        nutrition and price snapshots captured when the entry was created.
         """
         try:
+            if servings <= 0:
+                raise ValueError("servings must be greater than 0")
             log_dao = DailyLogItem.get(user_id, log_id)
             old_date = log_dao.date
 
@@ -2257,52 +2298,26 @@ class DailyLogItem(db.Model):
                 log_dao.date = new_date
                 log_dao.ordinal = new_ordinal
 
-            # Update the food/recipe reference, clearing the other when switching types
-            if recipe_id is not None:
-                log_dao.recipe_id = recipe_id
-                log_dao.food_id = None
-            elif food_id is not None:
-                log_dao.food_id = food_id
-                log_dao.recipe_id = None
-
-            # Rebuild the snapshot
             snapshot = db.session.get(Nutrition, log_dao.nutrition_id)
             if not snapshot:
                 raise ValueError(f"Nutrition snapshot for DailyLogItem {log_id} not found")
+            original_snapshot = db.session.get(Nutrition, log_dao.original_nutrition_id)
+            if not original_snapshot:
+                raise ValueError(f"Original nutrition snapshot for DailyLogItem {log_id} not found")
+            if log_dao.original_servings <= 0:
+                raise ValueError(f"Original serving count for DailyLogItem {log_id} is invalid")
+
             snapshot.reset()
-
-            if log_dao.recipe_id is not None:
-                if food_serving_id is not None:
-                    raise ValueError("food_serving_id cannot be provided for a recipe log entry")
-                source_dao = Recipe.get(user_id, log_dao.recipe_id)
-                source_nutrition_dao = db.session.get(Nutrition, source_dao.nutrition_id)
-                if not source_nutrition_dao:
-                    raise ValueError(f"Nutrition record for Recipe {log_dao.recipe_id} not found")
-                source_servings = source_dao.servings
-                source_price = source_dao.price
-                source_modifier = (1.0 / source_servings) if source_servings else 0
-                entry_price = DailyLogItem.calculate_price(source_price, source_servings, servings)
-            else:
-                assert log_dao.food_id is not None
-                source_dao = Food.get(user_id, log_dao.food_id)
-                selected_serving = source_dao.resolve_serving(food_serving_id)
-                source_nutrition_dao = (
-                    selected_serving.nutrition if selected_serving else source_dao.primary_nutrition
-                )
-                if not source_nutrition_dao:
-                    raise ValueError(f"Nutrition record for Food {log_dao.food_id} not found")
-                # Food nutrition is already per serving; do not divide by food.servings.
-                source_modifier = 1.0
-                entry_price = round(
-                    source_dao.price_per_serving_for(selected_serving) * servings,
-                    2,
-                )
-
-            snapshot.sum(source_nutrition_dao, servings, source_modifier)
+            snapshot.sum(original_snapshot, servings, 1.0 / log_dao.original_servings)
 
             log_dao.servings = servings
-            log_dao.notes = notes
-            log_dao.price = entry_price
+            if notes is not None:
+                log_dao.notes = notes
+            log_dao.price = DailyLogItem.calculate_price(
+                log_dao.original_price,
+                log_dao.original_servings,
+                servings,
+            )
 
             return log_dao
 
@@ -2325,13 +2340,11 @@ class DailyLogItem(db.Model):
                 if sibling.id != daily_log_id and sibling.ordinal > log_dao.ordinal:
                     sibling.ordinal -= 1
 
-            # Delete the entry and its snapshot
-            nutrition_id = log_dao.nutrition_id
             db.session.delete(log_dao)
-            if nutrition_id:
-                nutrition_dao = db.session.get(Nutrition, nutrition_id)
-                if nutrition_dao:
-                    db.session.delete(nutrition_dao)
+            DailyLogItem._delete_unreferenced_snapshots(
+                {log_dao.nutrition_id, log_dao.original_nutrition_id},
+                daily_log_id,
+            )
 
         except Exception as e:
             raise ValueError(f"DailyLogItem entry {daily_log_id} could not be deleted: {str(e)}")
@@ -2348,15 +2361,33 @@ class DailyLogItem(db.Model):
                 db.select(DailyLogItem).where(DailyLogItem.user_id == user_id)
             ).all()
             for daily_log_dao in daily_log_daos:
-                nutrition_id = daily_log_dao.nutrition_id
+                snapshot_ids = {daily_log_dao.nutrition_id, daily_log_dao.original_nutrition_id}
+                daily_log_id = daily_log_dao.id
                 db.session.delete(daily_log_dao)
-                if nutrition_id:
-                    nutrition_dao = db.session.get(Nutrition, nutrition_id)
-                    if nutrition_dao:
-                        db.session.delete(nutrition_dao)
+                DailyLogItem._delete_unreferenced_snapshots(snapshot_ids, daily_log_id)
 
         except Exception as e:
             raise ValueError(f"DailyLogItem records could not be deleted for user {user_id}: {str(e)}")
+
+    @staticmethod
+    def _delete_unreferenced_snapshots(snapshot_ids: set[int | None], deleted_log_id: int) -> None:
+        db.session.flush()
+        for snapshot_id in snapshot_ids:
+            if snapshot_id is None:
+                continue
+            still_referenced = db.session.scalar(
+                db.select(DailyLogItem.id)
+                .where(DailyLogItem.id != deleted_log_id)
+                .where(
+                    (DailyLogItem.nutrition_id == snapshot_id)
+                    | (DailyLogItem.original_nutrition_id == snapshot_id)
+                )
+                .limit(1)
+            )
+            if still_referenced is None:
+                nutrition_dao = db.session.get(Nutrition, snapshot_id)
+                if nutrition_dao:
+                    db.session.delete(nutrition_dao)
 
 
 ##############################
@@ -2380,8 +2411,8 @@ class FoodServing(db.Model):
     size per Food should be primary.  This table is the sole source of truth
     for a Food's Nutrition; there is no separate Food.nutrition_id.
 
-    Other tables remain direct: Recipe and DailyLogItem each reference a
-    Nutrition record directly via their own nutrition_id.
+    Recipe and DailyLogItem reference Nutrition records directly via their
+    nutrition_id columns; daily logs also keep a separate original snapshot.
     """
     __tablename__ = "food_serving"
 

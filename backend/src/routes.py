@@ -1653,7 +1653,7 @@ def delete_food(food_id:int):
             # Delete the Food record
             db.session.delete(food)
     except IntegrityError as e:
-        msg = "This item is referenced in a Daily Log entry or Recipe and cannot be removed"
+        msg = "This item is referenced by another Recipe and cannot be removed"
         logging.error(f"Food deletion failed due to foreign key constraint: {str(e)}")
         return jsonify({"msg": msg}), 400
     except Exception as e:
@@ -2044,6 +2044,11 @@ def delete_recipe(recipe_id: int):
             # Get the specified Recipe record
             recipe = Recipe.get(user_id, recipe_id)
 
+            using_recipe_names = Recipe.get_using_recipe(user_id, recipe_id)
+            if using_recipe_names:
+                msg = f"Cannot remove this recipe because it is used by: {', '.join(using_recipe_names)}"
+                return jsonify({"msg": msg}), 400
+
             # Sever any variations that point back at this recipe (they survive as
             # standalone recipes) so the self-referential FK isn't left dangling.
             Recipe.clear_parent_for_children(user_id, recipe_id)
@@ -2056,7 +2061,7 @@ def delete_recipe(recipe_id: int):
             # Delete the Recipe
             db.session.delete(recipe)
     except IntegrityError as e:
-        msg = "This item is referenced in a Daily Log entry or Recipe and cannot be removed"
+        msg = "This recipe is still referenced by another recipe and cannot be removed"
         logging.error(f"Recipe deletion failed due to foreign key constraint: {str(e)}")
         return jsonify({"msg": msg}), 400
     except Exception as e:
@@ -2293,13 +2298,12 @@ def add_daily_log_entry():
 @log_route
 def update_daily_log_entry(log_id: int):
     """
-    Update the date and/or food/recipe and/or servings and/or notes on an existing DailyLogItem entry.
+    Update the date, servings, or notes on an existing DailyLogItem entry.
+    Its source and captured nutrition remain unchanged.
 
     Request body:
       {
         "date":      "2026-04-02",  (optional)
-        "recipe_id": 42,            (optional, mutually exclusive with food_id)
-        "food_id":   15,            (optional, mutually exclusive with recipe_id)
         "servings":  1.5,
         "notes":     "optional note"   (optional)
       }

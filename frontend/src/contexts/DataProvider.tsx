@@ -222,6 +222,7 @@ export type IDailyLogItem = {
     user_id?: number
     date: string           // ISO date string, e.g. "2026-04-02"
     recipe_id?: number | null
+    recipe_name?: string | null
     food_id?: number | null
     food_serving_id?: number | null
     servings: number
@@ -239,6 +240,12 @@ type DailyLogPayload = {
     recipe_id?: number
     food_id?: number
     food_serving_id?: number | null
+}
+
+type DailyLogUpdatePayload = {
+    date: string
+    servings: number
+    notes?: string
 }
 
 export type DataContextType = {
@@ -406,6 +413,12 @@ export const DataProvider: React.FC<{children: React.ReactNode}> = ({children}) 
         // Let backend validation produce the canonical 422 when neither is set.
         return payload
     }
+
+    const buildDailyLogUpdatePayload = (item: IDailyLogItem): DailyLogUpdatePayload => ({
+        date: item.date,
+        servings: item.servings,
+        notes: item.notes,
+    })
 
     // Handle errors that occur when calling the back end.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -792,7 +805,7 @@ export const DataProvider: React.FC<{children: React.ReactNode}> = ({children}) 
             return
         }
         try {
-            const payload = buildDailyLogPayload(item)
+            const payload = buildDailyLogUpdatePayload(item)
             const response = await axios.put<IDailyLogItem>(`/api/dailylogitem/${item.id}`, payload)
             const updatedItem = response.data
             setDailyLogItems(prev => prev.map(i => i.id === updatedItem.id ? updatedItem : i))

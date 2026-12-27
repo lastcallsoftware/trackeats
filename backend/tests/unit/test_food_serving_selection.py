@@ -255,19 +255,103 @@ def test_daily_log_snapshots_selected_serving_and_scales_price(serving_app: Flas
     # 0.50 * (240 / 100) * 1.5 = 1.80
     assert entry.price == pytest.approx(1.80)
 
-    # Update back to primary serving (food_serving_id=None).
+    # Adjusting servings rescales the saved nutrition and price basis.
     updated = models.DailyLogItem.update_from_schema(
         user_id,
         entry.id,
         DailyLogItemUpdateRequest(
-            food_id=food.id,
-            food_serving_id=None,
             servings=2.0,
         ),
     )
     assert updated.nutrition is not None
-    assert updated.nutrition.calories == Decimal("100")
-    assert updated.price == pytest.approx(1.00)
+    assert updated.nutrition.calories == Decimal("240")
+    assert updated.price == pytest.approx(2.40)
+
+
+def test_daily_log_from_recipe_snapshots_nutrition_and_scales_price(serving_app: Flask) -> None:
+    user_id = serving_app.config["TEST_USER_ID"]
+    recipe = models.Recipe.add_from_schema(
+        user_id,
+        RecipeRequest(
+            cuisine="Other",
+            name="Smoothie",
+            total_yield="3 cups",
+            servings=3.0,
+            price=12.0,
+            nutrition=NutritionRequest(
+                serving_size_description="1 cup",
+                calories=Decimal("80"),
+            ),
+            ingredients=[],
+        ),
+    )
+    models.db.session.flush()
+
+    entry = models.DailyLogItem.add_from_schema(
+        user_id,
+        DailyLogItemRequest(
+            date="2026-04-01",
+            recipe_id=recipe.id,
+            servings=1.0,
+        ),
+    )
+
+    assert entry.nutrition is not None
+    assert entry.nutrition.calories == Decimal("26.67")
+    assert entry.price == pytest.approx(4.00)
+
+    recipe.nutrition.calories = Decimal("300")
+    recipe.price = 30.0
+    updated = models.DailyLogItem.update_from_schema(
+        user_id,
+        entry.id,
+        DailyLogItemUpdateRequest(servings=2.0),
+    )
+
+    assert updated.nutrition is not None
+    assert updated.nutrition.calories == Decimal("53.33")
+    assert updated.price == pytest.approx(8.00)
+
+    updated = models.DailyLogItem.update_from_schema(
+        user_id,
+        entry.id,
+        DailyLogItemUpdateRequest(servings=3.0),
+    )
+    assert updated.nutrition is not None
+    assert updated.nutrition.calories == Decimal("80")
+    assert updated.price == pytest.approx(12.00)
+
+
+def test_deleting_recipe_keeps_daily_log_name_and_nutrition_snapshot(serving_app: Flask) -> None:
+    user_id = serving_app.config["TEST_USER_ID"]
+    recipe = _make_recipe(user_id, name="Logged smoothie")
+    recipe.servings = 2.0
+    recipe.price = 8.0
+    recipe.nutrition.calories = Decimal("100")
+    entry = models.DailyLogItem.add_from_schema(
+        user_id,
+        DailyLogItemRequest(date="2026-04-01", recipe_id=recipe.id, servings=1.0),
+    )
+    original_nutrition_id = entry.nutrition_id
+
+    models.Recipe.delete(user_id, recipe.id)
+    models.db.session.flush()
+
+    assert models.db.session.get(models.Recipe, recipe.id) is None
+    assert entry.recipe_id == recipe.id
+    assert entry.recipe_name == "Logged smoothie"
+    assert entry.json()["recipe_name"] == "Logged smoothie"
+    assert entry.nutrition_id == original_nutrition_id
+    assert models.db.session.get(models.Nutrition, original_nutrition_id) is not None
+
+    updated = models.DailyLogItem.update_from_schema(
+        user_id,
+        entry.id,
+        DailyLogItemUpdateRequest(servings=1.5),
+    )
+    assert updated.nutrition is not None
+    assert updated.nutrition.calories == Decimal("75")
+    assert updated.price == pytest.approx(6.00)
 
 
 def test_schema_rejects_food_serving_id_for_recipe_sources() -> None:

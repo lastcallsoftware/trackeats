@@ -5,6 +5,7 @@ export type IDailyLogItem = {
   user_id: number
   food_id: number | null
   recipe_id: number | null
+  recipe_name?: string | null
   date: string // YYYY-MM-DD format
   servings: number
   ordinal: number
@@ -26,12 +27,9 @@ export type DailyLogItemAddRequest = {
 
 /**
  * Request type for updating an existing daily log item
- * Allows partial updates of servings, food_id, recipe_id, date, and notes
+ * Allows updates to servings, date, and notes without changing the source item
  */
 export type DailyLogItemUpdateRequest = {
-  recipe_id?: number
-  food_id?: number
-  food_serving_id?: number | null
   servings: number
   date?: string
   notes?: string

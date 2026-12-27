@@ -189,7 +189,9 @@ function buildDisplayRows(
             const isFoodItem = item.food_id != null;
             const entryName = isFoodItem
                 ? (foods.find(f => f.id === item.food_id)?.name ?? `Food ${item.food_id}`)
-                : (recipes.find(r => r.id === item.recipe_id)?.name ?? `Recipe ${item.recipe_id}`);
+                : (item.recipe_name
+                    ?? recipes.find(r => r.id === item.recipe_id)?.name
+                    ?? `Recipe ${item.recipe_id}`);
             return {
                 type: 'item' as const,
                 rowKey: `item-${item.id}`,

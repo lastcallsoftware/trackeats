@@ -209,6 +209,7 @@ def test_recipe_crud_and_ingredients_get(bare_flask_app: Flask, monkeypatch: pyt
     monkeypatch.setattr(routes.User, "get_id_by_email", staticmethod(_get_id))
     monkeypatch.setattr(routes.Recipe, "get_all_for_user", staticmethod(_get_all_recipes))
     monkeypatch.setattr(routes.Recipe, "get", staticmethod(_get_recipe))
+    monkeypatch.setattr(routes.Recipe, "get_using_recipe", staticmethod(lambda user_id, recipe_id: []))
     monkeypatch.setattr(routes.Recipe, "add_from_schema", staticmethod(_add_recipe))
     monkeypatch.setattr(routes.Recipe, "update_from_schema", staticmethod(_update_recipe))
     monkeypatch.setattr(routes.Ingredient, "get_all_for_recipe", staticmethod(_get_all_ingredients))
@@ -265,6 +266,36 @@ def test_recipe_crud_and_ingredients_get(bare_flask_app: Flask, monkeypatch: pyt
     ]
 
     assert len(deleted) == 2
+
+
+def test_delete_recipe_names_recipes_that_use_it(
+    bare_flask_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deleted: list[object] = []
+    _mock_session(monkeypatch, deleted=deleted)
+    monkeypatch.setattr(routes, "get_jwt_identity", lambda: "testuser")
+    monkeypatch.setattr(routes.User, "get_id_by_email", staticmethod(lambda email: 1))
+    monkeypatch.setattr(routes.Recipe, "get", staticmethod(lambda user_id, recipe_id: _JsonDao({"name": "Target"})))
+    monkeypatch.setattr(
+        routes.Recipe,
+        "get_using_recipe",
+        staticmethod(lambda user_id, recipe_id: ["Breakfast Bowl", "Dinner Stew"]),
+    )
+    monkeypatch.setattr(
+        routes.Recipe,
+        "clear_parent_for_children",
+        staticmethod(lambda user_id, recipe_id: pytest.fail("must not modify recipes when deletion is blocked")),
+    )
+
+    with bare_flask_app.test_request_context("/api/recipe/9", method="DELETE"):
+        resp, status = _as_response_status(_unwrap(routes.delete_recipe)(9))
+
+    assert status == 400
+    assert resp.get_json() == {
+        "msg": "Cannot remove this recipe because it is used by: Breakfast Bowl, Dinner Stew"
+    }
+    assert deleted == []
 
 
 def test_recalculate_recipe_success(bare_flask_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -530,7 +561,7 @@ def test_update_daily_log_entry_success(bare_flask_app: Flask, monkeypatch: pyte
     with bare_flask_app.test_request_context(
         "/api/dailylogitem/8",
         method="PUT",
-        json={"food_id": 7, "servings": 2.0},
+        json={"servings": 2.0},
     ):
         resp, status = _as_response_status(_unwrap(routes.update_daily_log_entry)(8))
 

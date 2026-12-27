@@ -67,7 +67,9 @@ def _seed_account(user_id: int, username: str, profile: str) -> None:
     ])
     session.execute(models.db.insert(models.DailyLogItem).values(
         id=user_id, user_id=user_id, date=datetime.date(2026, 1, 1),
-        food_id=user_id, recipe_id=user_id, nutrition_id=user_id + 2, servings=1, ordinal=0,
+        food_id=user_id, recipe_id=user_id, recipe_name="Recipe",
+        nutrition_id=user_id + 2, original_nutrition_id=user_id + 2,
+        servings=1, original_servings=1, price=0, original_price=0, ordinal=0,
     ))
     session.execute(models.db.insert(models.Preferences).values(
         id=user_id, user_id=user_id, context="foods.columns", preferences={"name": True},

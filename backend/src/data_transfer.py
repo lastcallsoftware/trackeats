@@ -14,7 +14,7 @@ from models import (
     Recipe, RecipeInstruction, User, db,
 )
 
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 FORMAT_NAME = "trackeats-data"
 
 
@@ -128,6 +128,30 @@ def _section(payload: dict[str, Any], table: Table, fields: tuple[str, ...]) -> 
     return rows
 
 
+def _normalize_legacy_daily_logs(
+    logs: dict[int, dict[str, Any]],
+    recipes: dict[int, dict[str, Any]],
+    nutrition: dict[int, dict[str, Any]],
+) -> None:
+    """Add independent log-time snapshots when importing older backup formats."""
+    next_nutrition_id = max(nutrition, default=0) + 1
+    for row in logs.values():
+        recipe = recipes.get(row["recipe_id"])
+        row["recipe_name"] = recipe["name"] if recipe else None
+        row["original_servings"] = row["servings"]
+        row["original_price"] = row["price"] or 0
+        source_nutrition_id = row["nutrition_id"]
+        if source_nutrition_id is None:
+            row["original_nutrition_id"] = None
+            continue
+        source_nutrition = nutrition.get(source_nutrition_id)
+        if source_nutrition is None:
+            raise TransferError("Missing or out-of-account reference in daily_log_item.nutrition_id")
+        nutrition[next_nutrition_id] = {**source_nutrition, "id": next_nutrition_id}
+        row["original_nutrition_id"] = next_nutrition_id
+        next_nutrition_id += 1
+
+
 def _references(table: Table) -> dict[str, str]:
     return {
         fk.parent.name: fk.column.table.name
@@ -205,8 +229,12 @@ def _prepare_additive_import(
         if serving_ref in skipped_servings and serving_ref not in reused_servings:
             ingredient_row["food_serving_id"] = None
 
-    for table_name in (FoodServing.__tablename__, Recipe.__tablename__, DailyLogItem.__tablename__):
+    for table_name in (FoodServing.__tablename__, Recipe.__tablename__):
         skipped_nutrition.difference_update(row["nutrition_id"] for row in rows[table_name].values())
+    for row in rows[DailyLogItem.__tablename__].values():
+        skipped_nutrition.difference_update(
+            (row["nutrition_id"], row["original_nutrition_id"])
+        )
     for nutrition_id in skipped_nutrition:
         del rows[Nutrition.__tablename__][nutrition_id]
 
@@ -253,7 +281,7 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
     if (
         data.get("format") != FORMAT_NAME
         or type(data.get("version")) is not int
-        or data["version"] not in (1, 2, FORMAT_VERSION)
+        or data["version"] not in (1, 2, 3, FORMAT_VERSION)
     ):
         raise TransferError("Not a supported TrackEats data file")
     source_users = _section(data, USER_TABLE, USER_FIELDS)
@@ -301,6 +329,29 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
             rows = _section(data, table, fields)
             for row in rows.values():
                 row["comments"] = None
+        elif table.name == DailyLogItem.__tablename__ and data["version"] < 4:
+            new_fields = {
+                "recipe_name",
+                "original_servings",
+                "original_price",
+                "original_nutrition_id",
+            }
+            current_fields = tuple(table.c.keys())
+            section = data.get(table.name)
+            has_current_fields = (
+                isinstance(section, list)
+                and all(isinstance(row, dict) and set(row) == set(current_fields) for row in section)
+            )
+            if has_current_fields:
+                rows = _section(data, table, current_fields)
+            else:
+                fields = tuple(column.name for column in table.columns if column.name not in new_fields)
+                rows = _section(data, table, fields)
+                _normalize_legacy_daily_logs(
+                    rows,
+                    rows_by_table[Recipe.__tablename__],
+                    rows_by_table[Nutrition.__tablename__],
+                )
         else:
             rows = _section(data, table, tuple(table.c.keys()))
         if any(row["user_id"] not in source_users for row in rows.values()):
@@ -337,6 +388,11 @@ def import_data(payload: Any, user_id: int | None, *, own_only: bool, additive: 
             for key, target_table in references.items():
                 ref = record.get(key)
                 record[key] = new_ids[target_table][ref] if ref is not None else None
+            if table.name == DailyLogItem.__tablename__ and record.get("recipe_id") is not None:
+                record["recipe_id"] = new_ids[Recipe.__tablename__].get(
+                    record["recipe_id"],
+                    record["recipe_id"],
+                )
             if table.name in new_ids:
                 result = db.session.execute(table.insert().values(record))
                 record_id = cast(int, cast(Any, result).inserted_primary_key[0])
